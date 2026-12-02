@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { API_BASE_URL } from "../../config";
 import { useVendor } from "@/app/context/VendorContext";
+import { getVendorAuthHeaders } from "@/app/utils/vendorAuth";
 
 const DEFAULT_POSITION = {
   lat: 17.7414838,
@@ -83,11 +84,6 @@ export default function HomeLocationModal({
       return;
     }
 
-    const token =
-      localStorage.getItem("authToken") ||
-      localStorage.getItem("token") ||
-      "";
-
     const payload = {
       lat,
       lng,
@@ -100,7 +96,7 @@ export default function HomeLocationModal({
       const nextPosition = { lat, lng };
       const headers = {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...getVendorAuthHeaders(vendorId),
       };
 
       const parseResponse = async (response, endpointLabel) => {
@@ -138,7 +134,7 @@ export default function HomeLocationModal({
         vendorId,
         endpoint: `${API_BASE_URL}/api/vendors/${vendorId}/location`,
         payload,
-        hasToken: Boolean(token),
+        hasToken: Boolean(headers.Authorization),
       });
 
       const vendorRes = await fetch(
@@ -156,7 +152,7 @@ export default function HomeLocationModal({
         vendorId,
         endpoint: `${API_BASE_URL}/api/dummy-vendors/${vendorId}/location`,
         payload,
-        hasToken: Boolean(token),
+        hasToken: Boolean(headers.Authorization),
       });
 
       const dummyRes = await fetch(

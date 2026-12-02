@@ -4,6 +4,7 @@ import "./Business.css";
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../config";
 import { useVendor } from "@/app/context/VendorContext";
+import { getVendorAuthHeaders } from "@/app/utils/vendorAuth";
 
 function normalizeText(value) {
   return String(value || "");
@@ -261,11 +262,6 @@ export default function HeroTextModal({
       return;
     }
 
-    const token =
-      localStorage.getItem("authToken") ||
-      localStorage.getItem("token") ||
-      "";
-
     const payload = {
       freeText1: normalizeText(heading),
       freeText2: normalizeText(description),
@@ -283,7 +279,7 @@ export default function HeroTextModal({
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...getVendorAuthHeaders(vendorId),
           },
           body: JSON.stringify(payload),
         }
@@ -316,7 +312,7 @@ export default function HeroTextModal({
         `${API_BASE_URL}/api/dummy-vendors/${vendorId}`,
         {
           headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...getVendorAuthHeaders(vendorId),
           },
           cache: "no-store",
         }

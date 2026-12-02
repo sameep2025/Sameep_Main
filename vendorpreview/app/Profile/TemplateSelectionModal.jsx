@@ -4,6 +4,7 @@ import "./Business.css";
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../../config";
 import { useVendor } from "@/app/context/VendorContext";
+import { getVendorAuthHeaders } from "@/app/utils/vendorAuth";
 
 function prettyTemplateLabel(value) {
   const normalized = String(value || "").trim();
@@ -215,16 +216,11 @@ export default function TemplateSelectionModal({
 
     try {
       setSaving(true);
-      const token =
-        localStorage.getItem("authToken") ||
-        localStorage.getItem("token") ||
-        "";
-
       const response = await fetch(`${API_BASE_URL}/api/dummy-vendors/${vendorId}/template`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...getVendorAuthHeaders(vendorId),
         },
         body: JSON.stringify({
           selectedTemplateKey: selectedTemplateKey || "",

@@ -4,6 +4,7 @@ import "./Business.css";
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../config";
 import { useVendor } from "@/app/context/VendorContext";
+import { getVendorAuthHeaders } from "@/app/utils/vendorAuth";
 
 const MAX_HEADING = 120;
 const MAX_SUBHEADING = 220;
@@ -111,7 +112,6 @@ export default function WhyUsModal({
       return;
     }
 
-    const token = localStorage.getItem("authToken") || localStorage.getItem("token") || "";
     const payload = {
       whyUs: {
         heading: normalizeText(whyUs.heading).trim().slice(0, MAX_HEADING),
@@ -129,7 +129,7 @@ export default function WhyUsModal({
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...getVendorAuthHeaders(vendorId),
         },
         body: JSON.stringify(payload),
       });
@@ -140,9 +140,7 @@ export default function WhyUsModal({
       }
 
       const vendorRefreshResponse = await fetch(`${API_BASE_URL}/api/dummy-vendors/${vendorId}`, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: getVendorAuthHeaders(vendorId),
         cache: "no-store",
       });
       const refreshedVendor = await vendorRefreshResponse.json().catch(() => null);

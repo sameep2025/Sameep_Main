@@ -100,11 +100,6 @@ export default function BrandingContactModal({
       return;
     }
 
-    const token =
-      localStorage.getItem("authToken") ||
-      localStorage.getItem("token") ||
-      "";
-
     const payload = {
       logoUrl: normalizeLogoUrl(logoUrl),
       secondaryPhones: secondaryPhones
@@ -121,7 +116,7 @@ export default function BrandingContactModal({
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...getVendorAuthHeaders(vendorId),
           },
           body: JSON.stringify(payload),
         }

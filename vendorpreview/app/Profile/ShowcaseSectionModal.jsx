@@ -186,7 +186,6 @@ export default function ShowcaseSectionModal({
       return;
     }
 
-    const token = localStorage.getItem("authToken") || localStorage.getItem("token") || "";
     const payload = {
       showcaseSection: {
         heading: String(showcaseSection.heading || "").trim().slice(0, MAX_HEADING),
@@ -217,7 +216,7 @@ export default function ShowcaseSectionModal({
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...getVendorAuthHeaders(vendorId),
         },
         body: JSON.stringify(payload),
       });
@@ -228,9 +227,7 @@ export default function ShowcaseSectionModal({
       }
 
       const vendorRefreshResponse = await fetch(`${API_BASE_URL}/api/dummy-vendors/${vendorId}`, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: getVendorAuthHeaders(vendorId),
         cache: "no-store",
       });
       const refreshedVendor = await vendorRefreshResponse.json().catch(() => null);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { selectActiveSessionToken } from "../utils/vendorSessionToken.mjs";
 
 const SESSION_CHECK_INTERVAL_MS = 30000;
 
@@ -49,18 +50,7 @@ const clearSessionStorage = () => {
 };
 
 const getSessionToken = () => {
-  const authToken = localStorage.getItem("authToken");
-
-  if (authToken) return authToken;
-
-  // 🔥 get active vendorId
-  const vendorId = localStorage.getItem("vendorSessionVendorId");
-
-  if (vendorId) {
-    return localStorage.getItem(`vendorToken:${vendorId}`);
-  }
-
-  return null;
+  return selectActiveSessionToken(localStorage) || null;
 };
 
 const notifySessionExpired = (reason) => {

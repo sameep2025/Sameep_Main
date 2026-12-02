@@ -2340,6 +2340,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     if (data?.token) {
       localStorage.setItem(`vendorToken:${vendorId}`, data.token);
+      localStorage.setItem("authToken", data.token);
     }
     localStorage.setItem("vendorLoginTime", String(Date.now()));
     localStorage.setItem("userType", "vendor");

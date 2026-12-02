@@ -101,7 +101,6 @@ export default function AboutFounderModal({
       return;
     }
 
-    const token = localStorage.getItem("authToken") || localStorage.getItem("token") || "";
     const payload = {
       founderAbout: {
         heading: String(founderAbout.heading || "").trim().slice(0, MAX_HEADING),
@@ -118,7 +117,7 @@ export default function AboutFounderModal({
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...getVendorAuthHeaders(vendorId),
         },
         body: JSON.stringify(payload),
       });
@@ -129,9 +128,7 @@ export default function AboutFounderModal({
       }
 
       const vendorRefreshResponse = await fetch(`${API_BASE_URL}/api/dummy-vendors/${vendorId}`, {
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: getVendorAuthHeaders(vendorId),
         cache: "no-store",
       });
       const refreshedVendor = await vendorRefreshResponse.json().catch(() => null);
