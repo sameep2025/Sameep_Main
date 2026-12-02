@@ -12,6 +12,7 @@ const CustomerRewardReveal = require("../models/CustomerRewardReveal");
 const Vendor = require("../models/DummyVendor");
 const CustomerMembership = require("../models/CustomerMembership");
 const VendorCustomerProfile = require("../models/VendorCustomerProfile");
+const InventoryStockLedger = require("../models/InventoryStockLedger");
 const {
   calculateMembershipBillingPreview,
 } = require("../utils/membershipBillingCalculator");
@@ -70,6 +71,15 @@ const {
 const {
   normalizeCartStylistAllocations,
 } = require("../services/billingStylistAllocationService");
+const {
+  applyPendingInventoryBillingDeduction,
+  persistInitialInventoryConsumptionSnapshot,
+  resolveInventoryBillingConsumption,
+  sanitizedOverridesFromSnapshot,
+} = require("../services/inventoryBillingConsumptionService");
+const {
+  normalizeRetailBillingItems,
+} = require("../services/inventoryRetailBillingService");
 const {
   buildPublicBillPath,
   buildPublicBillUrl,
@@ -517,17 +527,25 @@ async function runBillingCompletionAtomically(work) {
     return work(null);
   }
 
-  const session = await mongoose.startSession();
-  let result;
-
-  try {
-    await session.withTransaction(async () => {
-      result = await work(session);
-    });
-    return result;
-  } finally {
-    await session.endSession();
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (error?.code !== "inventory_stock_version_conflict" || attempt === 3) {
+        throw error;
+      }
+    } finally {
+      await session.endSession();
+    }
   }
+  throw lastError;
 }
 
 async function findBillingSessionById(billingId, session) {
@@ -1240,6 +1258,8 @@ function buildPublicBillItem(item = {}) {
   return {
     itemId: item.itemId ? String(item.itemId) : "",
     name: item.name || "Item",
+    itemType: item.itemType || "SERVICE",
+    unitLabel: item.retailUnitLabel || "",
     qty: toSafeNumber(item.qty),
     price: toSafeNumber(item.price),
     total: toSafeNumber(item.total),
@@ -1258,11 +1278,132 @@ function buildPublicBillItem(item = {}) {
   };
 }
 
-async function buildVendorHistoricalBillResponse(bill) {
-  const [transaction, customer, vendor] = await Promise.all([
+function buildVendorInventoryPresentation(snapshot = null) {
+  if (!snapshot) return null;
+  return {
+    version: snapshot.version || "",
+    settingsStatus: snapshot.settingsStatus || "DISABLED",
+    deductionStatus: snapshot.deductionStatus || "SKIPPED",
+    serviceLines: (snapshot.lines || []).map((line) => ({
+      lineIndex: line.lineIndex,
+      lineKey: line.lineKey || "",
+      serviceSource: line.serviceSource || "",
+      serviceId: line.serviceId ? String(line.serviceId) : "",
+      serviceName: line.serviceName || "",
+      serviceQuantity: toSafeNumber(line.serviceQuantity),
+      consumptions: (line.consumptions || []).map((row) => ({
+        mappingId: row.mappingId ? String(row.mappingId) : "",
+        productId: row.productId ? String(row.productId) : "",
+        productName: row.productName || "",
+        baseUnit: row.baseUnit || "",
+        defaultConsumptionPerService: toSafeNumber(row.defaultConsumptionPerService),
+        overrideTotalConsumptionBaseUnits:
+          row.overrideTotalConsumptionBaseUnits === null || row.overrideTotalConsumptionBaseUnits === undefined
+            ? null
+            : toSafeNumber(row.overrideTotalConsumptionBaseUnits),
+        finalConsumptionBaseUnits: toSafeNumber(row.finalConsumptionBaseUnits),
+      })),
+    })),
+    retailLines: (snapshot.retailLines || []).map((line) => ({
+      lineIndex: line.lineIndex,
+      lineKey: line.lineKey || "",
+      productId: line.productId ? String(line.productId) : "",
+      productName: line.productName || "",
+      quantityPackages: toSafeNumber(line.quantityPackages),
+      packageSizeBaseUnits: toSafeNumber(line.packageSizeBaseUnits),
+      packageLabel: line.packageLabel || "package",
+      baseUnit: line.baseUnit || "",
+      deductionQuantityBaseUnits: toSafeNumber(line.deductionQuantityBaseUnits),
+      staffAllocations: (line.staffAllocations || []).map((allocation) => ({
+        resourceId: allocation.resourceId ? String(allocation.resourceId) : "",
+        resourceName: allocation.resourceName || "",
+        allocationBps: toSafeNumber(allocation.allocationBps),
+        allocationPercent: toSafeNumber(allocation.allocationBps) / 100,
+      })),
+      retailStaffId: line.retailStaffId ? String(line.retailStaffId) : "",
+      retailStaffName: line.retailStaffNameSnapshot || "",
+    })),
+    aggregatedProducts: (snapshot.aggregatedProducts || []).map((row) => ({
+      productId: row.productId ? String(row.productId) : "",
+      productName: row.productName || "",
+      baseUnit: row.baseUnit || "",
+      serviceQuantityBaseUnits: toSafeNumber(row.serviceDeductionQuantityBaseUnits),
+      retailQuantityBaseUnits: toSafeNumber(row.retailDeductionQuantityBaseUnits),
+      totalQuantityBaseUnits: toSafeNumber(row.deductionQuantityBaseUnits),
+    })),
+  };
+}
+
+function buildVendorInventoryMovements(ledgers = [], snapshot = null) {
+  const inventory = buildVendorInventoryPresentation(snapshot);
+  const productSnapshots = new Map(
+    (inventory?.aggregatedProducts || []).map((row) => [String(row.productId), row])
+  );
+  return (ledgers || []).map((ledger) => {
+    const productId = String(ledger.productId?._id || ledger.productId || "");
+    const productSnapshot = productSnapshots.get(productId);
+    const serviceBreakdown = (inventory?.serviceLines || []).flatMap((line) =>
+      (line.consumptions || [])
+        .filter((row) => String(row.productId) === productId && Number(row.finalConsumptionBaseUnits) > 0)
+        .map((row) => ({
+          lineIndex: line.lineIndex,
+          lineKey: line.lineKey,
+          serviceName: line.serviceName,
+          serviceQuantity: line.serviceQuantity,
+          quantityBaseUnits: row.finalConsumptionBaseUnits,
+          baseUnit: row.baseUnit,
+        }))
+    );
+    const retailBreakdown = (inventory?.retailLines || [])
+      .filter((line) => String(line.productId) === productId)
+      .map((line) => ({
+        lineIndex: line.lineIndex,
+        lineKey: line.lineKey,
+        productName: line.productName,
+        quantityPackages: line.quantityPackages,
+        packageSizeBaseUnits: line.packageSizeBaseUnits,
+        packageLabel: line.packageLabel,
+        quantityBaseUnits: line.deductionQuantityBaseUnits,
+        baseUnit: line.baseUnit,
+      }));
+    return {
+      id: String(ledger._id || ""),
+      movementType: ledger.movementType || "",
+      product: {
+        id: productId,
+        name: productSnapshot?.productName || ledger.productId?.name || "Historical product",
+        baseUnit: productSnapshot?.baseUnit || ledger.productId?.baseUnit || "",
+      },
+      quantityDeltaBaseUnits: toSafeNumber(ledger.quantityDeltaBaseUnits),
+      quantityBeforeBaseUnits: toSafeNumber(ledger.quantityBeforeBaseUnits),
+      quantityAfterBaseUnits: toSafeNumber(ledger.quantityAfterBaseUnits),
+      postedAt: ledger.postedAt || null,
+      actualActivityAt: ledger.actualActivityAt || null,
+      knownMovementCostPaise:
+        ledger.knownMovementCostPaise === null || ledger.knownMovementCostPaise === undefined
+          ? null
+          : toSafeNumber(ledger.knownMovementCostPaise),
+      breakdown: ledger.movementType === "SERVICE_CONSUMPTION" ? serviceBreakdown : retailBreakdown,
+    };
+  });
+}
+
+async function buildVendorHistoricalBillResponse(bill, { includeInventoryMovements = false } = {}) {
+  const movementQuery = includeInventoryMovements
+    ? InventoryStockLedger.find({
+        vendorId: bill.vendorId,
+        "source.billingSessionId": bill._id,
+        movementType: { $in: ["SERVICE_CONSUMPTION", "RETAIL_SALE"] },
+      })
+        .sort({ postedAt: 1, _id: 1 })
+        .populate("productId", "name baseUnit")
+        .lean()
+    : Promise.resolve([]);
+  const [transaction, customer, vendor, inventoryLedgers] = await Promise.all([
     Transaction.findOne({ billingSessionId: bill._id }).lean(),
     bill.customerId ? Customer.findById(bill.customerId).lean() : null,
     Vendor.findById(bill.vendorId).lean(),
+    movementQuery,
   ]);
   const financials = buildHistoricalBillFinancials(bill, transaction);
   const effectiveCompletedAt = getEffectiveCompletedAt(bill, transaction);
@@ -1315,7 +1456,24 @@ async function buildVendorHistoricalBillResponse(bill) {
       name: customerNameSnapshot,
       label: customerLabel,
     },
-    items: (bill.cartItems || []).map(buildPublicBillItem),
+    items: (bill.cartItems || []).map((item) => ({
+      ...buildPublicBillItem(item),
+      staffAllocations: (item.stylistAllocations || []).map((allocation) => ({
+        resourceId: allocation.resourceId ? String(allocation.resourceId) : "",
+        resourceName: allocation.resourceName || "",
+        allocationBps: toSafeNumber(allocation.allocationBps),
+        allocationPercent: toSafeNumber(allocation.allocationBps) / 100,
+      })),
+      retailStaffAllocations: item.itemType === "PRODUCT"
+        ? (item.stylistAllocations || []).map((allocation) => ({
+            resourceId: allocation.resourceId ? String(allocation.resourceId) : "",
+            resourceName: allocation.resourceName || "",
+            allocationBps: toSafeNumber(allocation.allocationBps),
+          }))
+        : undefined,
+      retailStaffId: item.retailStaffId ? String(item.retailStaffId) : "",
+      retailStaffName: item.retailStaffNameSnapshot || "",
+    })),
     totals: {
       ...financials,
       pointsEarned: toSafeNumber(bill.pointsEarned),
@@ -1326,6 +1484,12 @@ async function buildVendorHistoricalBillResponse(bill) {
     paymentBreakdown: paymentAllocation.paymentBreakdown,
     ...(prepaidSettlement ? { prepaidSettlement } : {}),
     ...(gstInvoice ? { gstInvoice } : {}),
+    ...(bill.inventoryConsumptionSnapshot
+      ? { inventory: buildVendorInventoryPresentation(bill.inventoryConsumptionSnapshot) }
+      : {}),
+    ...(includeInventoryMovements
+      ? { inventoryMovements: buildVendorInventoryMovements(inventoryLedgers, bill.inventoryConsumptionSnapshot) }
+      : {}),
   };
 }
 
@@ -1465,7 +1629,7 @@ exports.updateBillingCart = async (req, res) => {
       const total = price * qty;
       const itemSource = String(item?.itemSource || "").trim().toLowerCase();
       const itemType = String(item?.itemType || "").trim().toUpperCase();
-      const canonicalItemSource = ["vendor_price_node", "vendor_menu_node", "custom_package"]
+      const canonicalItemSource = ["vendor_price_node", "vendor_menu_node", "custom_package", "inventory_product"]
         .includes(itemSource) ? itemSource : "";
       const canonicalItemType = ["SERVICE", "PACKAGE", "PRODUCT"].includes(itemType)
         ? itemType : "";
@@ -1488,6 +1652,24 @@ exports.updateBillingCart = async (req, res) => {
       cartItems: normalizedCartItems,
       vendorId: req.vendorWriteAuth?.vendorId,
     });
+
+    normalizedCartItems = await normalizeRetailBillingItems({
+      vendorId: req.vendorWriteAuth?.vendorId,
+      cartItems: normalizedCartItems,
+    });
+    cartSubtotal = normalizedCartItems.reduce((sum, item) => sum + Number(item.total || 0), 0);
+
+    if (req.vendorWriteAuth?.vendorId) {
+      const inventoryConsumption = await resolveInventoryBillingConsumption({
+        vendorId: req.vendorWriteAuth.vendorId,
+        cartItems: normalizedCartItems,
+      });
+      const sanitizedOverrides = sanitizedOverridesFromSnapshot(inventoryConsumption);
+      normalizedCartItems = normalizedCartItems.map((item, index) => ({
+        ...item,
+        inventoryConsumptionOverrides: sanitizedOverrides.get(index) || [],
+      }));
+    }
 
     const hasFinancialSnapshot =
       grossAmount !== undefined || discountAmount !== undefined;
@@ -1554,8 +1736,8 @@ exports.updateBillingCart = async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    if (err?.statusCode === 400) {
-      return res.status(400).json({
+    if (err?.statusCode) {
+      return res.status(err.statusCode).json({
         success: false,
         message: err.publicMessage || err.message,
         code: err.code || "invalid_billing_cart",
@@ -1709,7 +1891,9 @@ exports.getVendorHistoricalBillDetails = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: await buildVendorHistoricalBillResponse(bill),
+      data: await buildVendorHistoricalBillResponse(bill, {
+        includeInventoryMovements: req.query?.includeInventoryMovements === "true",
+      }),
     });
   } catch (err) {
     console.error("getVendorHistoricalBillDetails error:", err);
@@ -2354,6 +2538,32 @@ exports.completeBillingSession = async (req, res) => {
       const isPrepaidPayment = isPrepaidPaymentMode(paymentMode);
       const isPrepaidValuePayment = String(paymentMode || "").trim().toUpperCase() === "PREPAID_VALUE";
 
+      billing.cartItems = await normalizeRetailBillingItems({
+        vendorId: billing.vendorId,
+        cartItems: billing.cartItems || [],
+        session,
+      });
+      if (billing.cartItems.some((item) => item.itemType === "PRODUCT")) {
+        const authoritativeGross = roundMoney(
+          billing.cartItems.reduce((sum, item) => sum + Number(item.total || 0), 0)
+        );
+        const manualMode = normalizeManualDiscountMode(billing.manualDiscountMode);
+        const manualPercent = normalizeManualDiscountPercent(billing.manualDiscountPercent);
+        const authoritativeManualDiscount = manualMode === "percent"
+          ? roundMoney((authoritativeGross * manualPercent) / 100)
+          : Math.min(roundMoney(billing.discountAmount || 0), authoritativeGross);
+        billing.grossAmount = authoritativeGross;
+        billing.discountAmount = authoritativeManualDiscount;
+        billing.totalAmount = Math.max(roundMoney(authoritativeGross - authoritativeManualDiscount), 0);
+      }
+      if (isPrepaidPayment && billing.cartItems.some((item) => item.itemType === "PRODUCT")) {
+        const error = new Error("Prepaid memberships cannot settle retail product sales");
+        error.statusCode = 400;
+        error.publicMessage = error.message;
+        error.code = "prepaid_retail_product_not_allowed";
+        throw error;
+      }
+
       if (isPrepaidPayment) {
         assertPrepaidRequestContract({ paymentMode, paymentBreakdown, authorizationId: prepaidAuthorizationId });
         if (!session) {
@@ -2522,6 +2732,13 @@ exports.completeBillingSession = async (req, res) => {
             now: completedAt,
           })
         : null;
+      const inventoryConsumptionSnapshot = session
+        ? await resolveInventoryBillingConsumption({
+            vendorId: billing.vendorId,
+            cartItems: authoritativeFinancials.cartItems,
+            session,
+          })
+        : null;
       const billingUpdate = {
         status: "COMPLETED",
         completedAt,
@@ -2558,6 +2775,22 @@ exports.completeBillingSession = async (req, res) => {
         error.statusCode = 400;
         error.publicMessage = "Billing already completed or locked";
         throw error;
+      }
+
+      if (inventoryConsumptionSnapshot) {
+        await persistInitialInventoryConsumptionSnapshot({
+          BillingSessionModel: BillingSession,
+          billingId: billing._id,
+          snapshot: inventoryConsumptionSnapshot,
+          session,
+        });
+        closed = await findBillingSessionById(billing._id, session);
+        if (!closed?.inventoryConsumptionSnapshot) {
+          const error = new Error("Inventory consumption snapshot could not be verified");
+          error.statusCode = 500;
+          error.publicMessage = error.message;
+          throw error;
+        }
       }
 
       if (gstInvoiceSnapshot) {
@@ -2608,6 +2841,9 @@ exports.completeBillingSession = async (req, res) => {
       }
       if (prepaidSettlementSnapshot) {
         billing.prepaidSettlementSnapshot = prepaidSettlementSnapshot;
+      }
+      if (inventoryConsumptionSnapshot) {
+        billing.inventoryConsumptionSnapshot = closed.inventoryConsumptionSnapshot;
       }
       if (billingUpdate.membershipBillingSnapshot) {
         billing.membershipBillingSnapshot = billingUpdate.membershipBillingSnapshot;
@@ -2710,6 +2946,24 @@ exports.completeBillingSession = async (req, res) => {
     });
 
     const { billing, closed, isWalkIn, transaction } = completionResult;
+    let inventoryDeduction = closed.inventoryConsumptionSnapshot?.deductionStatus || "SKIPPED";
+    if (closed.inventoryConsumptionSnapshot?.deductionStatus === "PENDING") {
+      try {
+        const result = await applyPendingInventoryBillingDeduction({
+          billingId: billing._id,
+          vendorId: billing.vendorId,
+        });
+        inventoryDeduction = result.status;
+      } catch (inventoryError) {
+        inventoryDeduction = "FAILED";
+        console.error("[Inventory Billing Deduction]", {
+          billingId: String(billing._id),
+          vendorId: String(billing.vendorId),
+          code: String(inventoryError?.code || "inventory_billing_deduction_failed").slice(0, 100),
+          message: String(inventoryError?.message || "Inventory deduction failed").slice(0, 240),
+        });
+      }
+    }
     const whatsapp = await buildWhatsAppCompletionStatus(closed);
     const gstInvoice = buildGstInvoicePresentation(closed.gstInvoiceSnapshot);
 
@@ -2737,6 +2991,7 @@ exports.completeBillingSession = async (req, res) => {
       type: isWalkIn ? "WALK_IN" : "CUSTOMER",
       message: isWalkIn ? "Walk-in bill generated" : "Bill generated",
       transaction,
+      inventoryDeduction: { status: inventoryDeduction },
       ...(gstInvoice ? { gstInvoice } : {}),
       ...(whatsapp ? { whatsapp } : {}),
     });

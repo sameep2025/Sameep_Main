@@ -19,6 +19,10 @@ const {
   offerDateToYmd,
   validateOfferDateRange,
 } = require('../utils/offerValidity');
+const {
+  refreshServiceMappingLifecycle,
+  setServiceMappingLifecycle,
+} = require('../services/inventoryServiceMappingService');
 
 const router = express.Router();
 
@@ -226,6 +230,11 @@ router.put('/:id/status', requireVendorBodyWriteAccess(), async (req, res) => {
         },
       }
     );
+    await refreshServiceMappingLifecycle({
+      vendorId: vendorObjectId,
+      serviceSource: 'custom_package',
+      serviceIds: idsToUpdate,
+    });
 
     return res.json({
       success: true,
@@ -291,6 +300,11 @@ router.post('/:id/restore', requireVendorBodyWriteAccess(), async (req, res) => 
         },
       }
     );
+    await refreshServiceMappingLifecycle({
+      vendorId: vendorObjectId,
+      serviceSource: 'custom_package',
+      serviceIds: idsToRestore,
+    });
 
     return res.json({
       success: true,
@@ -359,6 +373,11 @@ router.put('/:id', requireVendorBodyWriteAccess(), async (req, res) => {
           },
         }
       );
+      await refreshServiceMappingLifecycle({
+        vendorId: vendorObjectId,
+        serviceSource: 'custom_package',
+        serviceIds: idsToRestore,
+      });
 
       const restoredNode = await VendorCustomPackage.findOne({
         _id: nodeId,
@@ -454,6 +473,11 @@ router.put('/:id', requireVendorBodyWriteAccess(), async (req, res) => {
     }
 
     await node.save();
+    await refreshServiceMappingLifecycle({
+      vendorId: vendorObjectId,
+      serviceSource: 'custom_package',
+      serviceIds: [node._id],
+    });
 
     return res.json({
       success: true,
@@ -506,6 +530,12 @@ router.delete('/:id', requireVendorWriteAccess((req) => req.query?.vendorId), as
 
     const idsToDelete = [nodeId, ...descendantIds];
 
+    await setServiceMappingLifecycle({
+      vendorId: vendorObjectId,
+      serviceSource: 'custom_package',
+      serviceIds: idsToDelete,
+      state: 'DELETED',
+    });
     await VendorCustomPackage.updateMany(
       { _id: { $in: idsToDelete } },
       {

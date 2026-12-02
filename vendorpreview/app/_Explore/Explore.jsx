@@ -26,6 +26,7 @@ import CustomerAnalyticsDashboard from "../components/dashboard/CustomerAnalytic
 import WhatsappBusinessDashboard from "../components/dashboard/WhatsappBusinessDashboard";
 import WhatsappMarketingDashboard from "../components/dashboard/WhatsappMarketingDashboard";
 import MembershipPlansDashboard from "../components/dashboard/MembershipPlansDashboard";
+import InventoryDashboard from "../components/dashboard/InventoryDashboard";
 import GstReports from "../components/dashboard/GstReports";
 import AppointmentCalendar, { TodayAppointmentsWidget } from "../components/dashboard/AppointmentCalendar";
 import { useSearchParams } from "next/navigation";
@@ -74,6 +75,16 @@ import {
   validateQuickBillingCustomerSearch,
 } from "./quickBillingCustomerUi.mjs";
 import MultiStylistSelector from "./components/MultiStylistSelector";
+import QuickBillingInventoryConsumption from "./components/QuickBillingInventoryConsumption";
+import { inventoryRequest } from "../components/dashboard/inventoryApi";
+import {
+  createInventoryConsumptionPreviewKey,
+  indexInventoryConsumptionLines,
+} from "./inventoryConsumptionUi.mjs";
+import {
+  buildQuickBillingRetailCatalog,
+  formatRetailSellingUnit,
+} from "./quickBillingRetailUi.mjs";
 import {
   getCartStylistAllocationError,
   serializeStylistAllocations,
@@ -1386,6 +1397,11 @@ function ExploreContent({ onReady, onOpenServices }) {
 
   // ================= CART + BILLING STATES =================
   const [cartItems, setCartItems] = useState([]);
+  const [inventoryConsumptionPreview, setInventoryConsumptionPreview] = useState(null);
+  const [inventoryConsumptionLoading, setInventoryConsumptionLoading] = useState(false);
+  const [inventoryConsumptionError, setInventoryConsumptionError] = useState("");
+  const [quickBillingRetailProducts, setQuickBillingRetailProducts] = useState([]);
+  const [quickBillingRetailError, setQuickBillingRetailError] = useState("");
   const [cartOrigin, setCartOrigin] = useState(null);
   const cartOriginRef = useRef(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -1676,6 +1692,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       const stylistAllocations = serializeStylistAllocations(item);
       return {
         itemId: item.itemId,
+        lineKey: item.cartKey || item.lineKey || item.itemId,
         itemSource: item.itemSource,
         itemType: item.itemType,
         categoryId: item.categoryId,
@@ -1690,6 +1707,12 @@ function ExploreContent({ onReady, onOpenServices }) {
         rootCategoryId: item.rootCategoryId || null,
         nodePath: item.nodePath || [],
         categoryPathIds: item.categoryPathIds || [],
+        inventoryConsumptionOverrides: Array.isArray(item.inventoryConsumptionOverrides)
+          ? item.inventoryConsumptionOverrides
+          : [],
+        retailUnitLabel: item.retailUnitLabel,
+        retailPackageSizeBaseUnits: item.retailPackageSizeBaseUnits,
+        retailBaseUnit: item.retailBaseUnit,
       };
     });
   };
@@ -2704,6 +2727,69 @@ function ExploreContent({ onReady, onOpenServices }) {
     vendorInfo?._id ||
     vendorInfo?.vendor?._id ||
     null;
+  const inventoryConsumptionPreviewKey = useMemo(
+    () => createInventoryConsumptionPreviewKey(cartItems),
+    [cartItems]
+  );
+  const inventoryConsumptionLines = useMemo(
+    () => indexInventoryConsumptionLines(inventoryConsumptionPreview),
+    [inventoryConsumptionPreview]
+  );
+
+  useEffect(() => {
+    if (!vendorId || viewMode !== "menu" || typeof window === "undefined") return undefined;
+    const token = localStorage.getItem(`vendorToken:${vendorId}`);
+    if (!token) return undefined;
+    const controller = new AbortController();
+    inventoryRequest(vendorId, "/retail-catalog", { signal: controller.signal })
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setQuickBillingRetailProducts(Array.isArray(payload?.data) ? payload.data : []);
+          setQuickBillingRetailError("");
+        }
+      })
+      .catch((error) => {
+        if (error?.name === "AbortError" || controller.signal.aborted) return;
+        setQuickBillingRetailProducts([]);
+        setQuickBillingRetailError(error?.message || "Retail products are temporarily unavailable.");
+      });
+    return () => controller.abort();
+  }, [vendorId, viewMode]);
+
+  useEffect(() => {
+    const previewItems = JSON.parse(inventoryConsumptionPreviewKey);
+    if (!vendorId || cartOrigin !== CART_ORIGIN_BILLING || previewItems.length === 0) {
+      setInventoryConsumptionPreview(null);
+      setInventoryConsumptionLoading(false);
+      setInventoryConsumptionError("");
+      return undefined;
+    }
+    const token = typeof window !== "undefined"
+      ? localStorage.getItem(`vendorToken:${vendorId}`)
+      : null;
+    if (!token) return undefined;
+
+    const controller = new AbortController();
+    setInventoryConsumptionLoading(true);
+    setInventoryConsumptionError("");
+    inventoryRequest(vendorId, "/consumption-preview", {
+      method: "POST",
+      body: { cartItems: previewItems },
+      signal: controller.signal,
+    })
+      .then((payload) => {
+        if (!controller.signal.aborted) setInventoryConsumptionPreview(payload?.data || null);
+      })
+      .catch((error) => {
+        if (error?.name === "AbortError" || controller.signal.aborted) return;
+        setInventoryConsumptionPreview(null);
+        setInventoryConsumptionError(error?.message || "Inventory details are temporarily unavailable.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setInventoryConsumptionLoading(false);
+      });
+    return () => controller.abort();
+  }, [vendorId, cartOrigin, inventoryConsumptionPreviewKey]);
   useEffect(() => {
     if (!vendorId || !adminHandoffCode) return undefined;
 
@@ -2938,7 +3024,8 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const prepaidWalletPaymentAvailable = Boolean(
-    prepaidCapabilities?.walletPaymentAvailable
+    prepaidCapabilities?.walletPaymentAvailable &&
+    !cartItems.some((item) => item.itemType === "PRODUCT")
   );
   const prepaidWalletQuote = useMemo(
     () =>
@@ -4913,7 +5000,9 @@ function ExploreContent({ onReady, onOpenServices }) {
           cartKey,
           itemId,
           itemSource:
-            node.sourceType === "custom_package"
+            node.itemSource === "inventory_product" || node.sourceType === "inventory_product"
+              ? "inventory_product"
+              : node.sourceType === "custom_package"
               ? "custom_package"
               : vendorInfo?.pricingSource === "self_managed"
                 ? "vendor_menu_node"
@@ -4930,6 +5019,10 @@ function ExploreContent({ onReady, onOpenServices }) {
           discountPercent: node.discountPercent ?? null,
           itemCode: node.itemCode || "",
           unitLabel: node.unitLabel || "",
+          retailUnitLabel: node.itemType === "PRODUCT" ? node.unitLabel || "package" : undefined,
+          retailPackageSizeBaseUnits: node.itemType === "PRODUCT" ? node.packageSizeBaseUnits : undefined,
+          retailBaseUnit: node.itemType === "PRODUCT" ? node.baseUnit : undefined,
+          availableStockBaseUnits: node.itemType === "PRODUCT" ? node.availableStockBaseUnits : undefined,
           minQty,
           stepQty,
           isOrderable: node.isOrderable !== false,
@@ -4952,6 +5045,14 @@ function ExploreContent({ onReady, onOpenServices }) {
     addToCart(node, nodePath, categoryPathIds, CART_ORIGIN_PUBLIC);
   const addVendorBillingItem = (node, nodePath = [], categoryPathIds = []) =>
     addToCart(node, nodePath, categoryPathIds, CART_ORIGIN_BILLING);
+  const addRetailBillingItem = (node, nodePath = []) => {
+    if (["PREPAID_VALUE", "PREPAID_SESSIONS"].includes(selectedPaymentMode)) {
+      setSelectedPaymentMode("STANDARD");
+      setPrepaidWallet(null);
+      clearPrepaidAuthorization();
+    }
+    addToCart(node, nodePath, [], CART_ORIGIN_BILLING);
+  };
   const clearCart = () => {
     const preserveBillingCustomer = viewMode === "menu" && hasCurrentVendorSession() && customerId;
     if (!preserveBillingCustomer) {
@@ -5506,6 +5607,27 @@ function ExploreContent({ onReady, onOpenServices }) {
     );
   };
 
+  const updateItemInventoryOverrides = (cartKey, overrides) => {
+    const comparable = (rows = []) => JSON.stringify(
+      rows
+        .map((row) => ({
+          mappingId: String(row.mappingId),
+          totalConsumptionBaseUnits: Number(row.totalConsumptionBaseUnits),
+        }))
+        .sort((left, right) => left.mappingId.localeCompare(right.mappingId))
+    );
+    setCartItems((current) => {
+      let changed = false;
+      const next = current.map((item) => {
+        if (String(item.cartKey || item.itemId) !== String(cartKey)) return item;
+        if (comparable(item.inventoryConsumptionOverrides) === comparable(overrides)) return item;
+        changed = true;
+        return { ...item, inventoryConsumptionOverrides: overrides };
+      });
+      return changed ? next : current;
+    });
+  };
+
   const updateItemStylistPercentage = (cartKey, resourceId, value) => {
     setCartItems(prev =>
       prev.map(item => {
@@ -5859,6 +5981,14 @@ function ExploreContent({ onReady, onOpenServices }) {
       ),
     [menuTree, rootCategoryId]
   );
+  const quickBillingRetailCatalog = useMemo(
+    () => buildQuickBillingRetailCatalog(quickBillingRetailProducts),
+    [quickBillingRetailProducts]
+  );
+  const quickBillingItems = useMemo(
+    () => [...quickBillingServices, ...quickBillingRetailCatalog.items],
+    [quickBillingServices, quickBillingRetailCatalog]
+  );
 
   const customerSearchPlacement = getQuickBillingCustomerSearchPlacement({
     cartItemCount: cartItems.length,
@@ -5982,8 +6112,13 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const quickBillingCategoryTree = useMemo(
-    () => buildQuickBillingCategoryTree(menuTree),
-    [menuTree]
+    () => {
+      const serviceTree = buildQuickBillingCategoryTree(menuTree);
+      return quickBillingRetailCatalog.categoryRoot
+        ? [...serviceTree, quickBillingRetailCatalog.categoryRoot]
+        : serviceTree;
+    },
+    [menuTree, quickBillingRetailCatalog]
   );
 
   const requestedQuickBillingCategory = useMemo(
@@ -5991,18 +6126,18 @@ function ExploreContent({ onReady, onOpenServices }) {
     [quickBillingCategory, quickBillingCategoryTree]
   );
   const requestedCategoryHasServices = requestedQuickBillingCategory
-    ? quickBillingServices.some((service) =>
+    ? quickBillingItems.some((service) =>
         service.categoryKeys.includes(requestedQuickBillingCategory.key)
       )
     : quickBillingCategory === "root-services" &&
-      quickBillingServices.some((service) => service.categoryKey === "root-services");
+      quickBillingItems.some((service) => service.categoryKey === "root-services");
   const defaultQuickBillingCategory = useMemo(
     () =>
       findDefaultQuickBillingCategoryKey(
         quickBillingCategoryTree,
-        quickBillingServices
+        quickBillingItems
       ),
-    [quickBillingCategoryTree, quickBillingServices]
+    [quickBillingCategoryTree, quickBillingItems]
   );
   const effectiveQuickBillingCategory = requestedCategoryHasServices
     ? quickBillingCategory
@@ -6030,8 +6165,8 @@ function ExploreContent({ onReady, onOpenServices }) {
 
   const normalizedMenuSearch = menuSearch.trim();
   const quickBillingSearchResults = useMemo(
-    () => filterQuickBillingServices(quickBillingServices, menuSearch),
-    [quickBillingServices, menuSearch]
+    () => filterQuickBillingServices(quickBillingItems, menuSearch),
+    [quickBillingItems, menuSearch]
   );
 
   const quickBillingCategoryServices = useMemo(
@@ -6039,13 +6174,13 @@ function ExploreContent({ onReady, onOpenServices }) {
       effectiveQuickBillingCategory === "none"
         ? []
         : effectiveQuickBillingCategory === "root-services"
-        ? quickBillingServices.filter(
+        ? quickBillingItems.filter(
             (service) => service.categoryKey === "root-services"
           )
-        : quickBillingServices.filter(
+        : quickBillingItems.filter(
             (service) => service.categoryKeys.includes(effectiveQuickBillingCategory)
           ),
-    [effectiveQuickBillingCategory, quickBillingServices]
+    [effectiveQuickBillingCategory, quickBillingItems]
   );
 
   const displayedQuickBillingServices = normalizedMenuSearch
@@ -6061,6 +6196,7 @@ function ExploreContent({ onReady, onOpenServices }) {
   const renderQuickBillingServiceRows = (services) => (
     <div className="quick-billing-service-list" data-testid="quick-billing-service-list">
       {services.map((service, index) => {
+        const isRetailProduct = service.resultType === "PRODUCT" || service.node.itemType === "PRODUCT";
         const itemId = service.node._id || service.node.id || service.node.categoryId;
         const cartKey = service.node.cartKey || itemId;
         const cartItem = cartItems.find(
@@ -6071,12 +6207,22 @@ function ExploreContent({ onReady, onOpenServices }) {
         return (
           <div className="quick-billing-service-row" key={rowKey}>
             <div className="quick-billing-service-copy">
-              <div className="quick-billing-service-name">{service.serviceName}</div>
+              <div className="quick-billing-service-name">
+                {service.serviceName}
+                <span className={`quick-billing-item-type ${isRetailProduct ? "product" : "service"}`}>
+                  {isRetailProduct ? "Product" : "Service"}
+                </span>
+              </div>
               <div className="quick-billing-service-path">
-                {service.categoryPath || "Service"}
+                {isRetailProduct
+                  ? `Retail Product · ${service.categoryPath}`
+                  : service.categoryPath || "Service"}
               </div>
             </div>
-            <div className="quick-billing-service-price">₹ {service.node.price}</div>
+            <div className="quick-billing-service-price">
+              ₹ {service.node.price}
+              {isRetailProduct ? <small>/ {formatRetailSellingUnit(service)}</small> : null}
+            </div>
             {cartItem ? (
               <div className="quick-billing-quantity" aria-label={`${service.serviceName} quantity`}>
                 <button
@@ -6100,7 +6246,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                 className="quick-billing-add-btn"
                 type="button"
                 onClick={() =>
-                  addVendorBillingItem(
+                  (isRetailProduct ? addRetailBillingItem : addVendorBillingItem)(
                     service.node,
                     service.nodePath,
                     service.categoryPathIds
@@ -6859,8 +7005,8 @@ function ExploreContent({ onReady, onOpenServices }) {
                           clearQuickBillingSearch();
                         }
                       }}
-                      placeholder="Search any service..."
-                      aria-label="Search billing services"
+                      placeholder="Search services or retail products..."
+                      aria-label="Search billing services and retail products"
                     />
                     {menuSearch && (
                       <button
@@ -6964,9 +7110,12 @@ function ExploreContent({ onReady, onOpenServices }) {
                       )}
                     </div>
                   )}
+                  {quickBillingRetailError ? (
+                    <div className="quick-billing-retail-warning">{quickBillingRetailError} Services remain available.</div>
+                  ) : null}
                   {normalizedMenuSearch && displayedQuickBillingServices.length === 0 ? (
                     <div className="menu-empty-search">
-                      {`No services found for “${normalizedMenuSearch}”.`}
+                      {`No services or retail products found for “${normalizedMenuSearch}”.`}
                     </div>
                   ) : !normalizedMenuSearch && effectiveQuickBillingCategory === "none" ? (
                     <div className="menu-empty-search">No services available.</div>
@@ -7044,6 +7193,18 @@ function ExploreContent({ onReady, onOpenServices }) {
                                 <span style={{ minWidth: 40, color: "rgba(255,255,255,0.8)" }}>
                                   x{item.qty}
                                 </span>
+                                {item.itemType === "PRODUCT" ? (
+                                  <span className={
+                                    Number(item.qty) * Number(item.retailPackageSizeBaseUnits || 1) >
+                                    Number(item.availableStockBaseUnits || 0)
+                                      ? "quick-billing-retail-stock warning"
+                                      : "quick-billing-retail-stock"
+                                  }>
+                                    {item.retailUnitLabel || "package"}
+                                    {Number(item.qty) * Number(item.retailPackageSizeBaseUnits || 1) >
+                                    Number(item.availableStockBaseUnits || 0) ? " · stock may go negative" : ""}
+                                  </span>
+                                ) : null}
                                 <div style={{ display: "flex", gap: 6 }}>
                                   <button
                                     type="button"
@@ -7092,11 +7253,34 @@ function ExploreContent({ onReady, onOpenServices }) {
                                   </button>
                                 </div>
                               </div>
-                              {hrEnabled ? (
+                              {item.itemType !== "PRODUCT" ? <QuickBillingInventoryConsumption
+                                item={item}
+                                previewLine={inventoryConsumptionLines.get(String(item.cartKey || item.itemId))}
+                                settingsStatus={inventoryConsumptionPreview?.settingsStatus}
+                                loading={inventoryConsumptionLoading}
+                                requestError={inventoryConsumptionError}
+                                onCommit={(overrides) =>
+                                  updateItemInventoryOverrides(item.cartKey || item.itemId, overrides)
+                                }
+                              /> : null}
+                              {hrEnabled && item.itemType !== "PRODUCT" ? (
                                 <MultiStylistSelector
                                   item={item}
                                   resources={resources.filter((resource) => resource.status === "Active")}
                                   resourceLabel={hrSelectorLabel}
+                                  onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
+                                  onPercentChange={(resourceId, value) =>
+                                    updateItemStylistPercentage(item.cartKey || item.itemId, resourceId, value)
+                                  }
+                                />
+                              ) : null}
+                              {hrEnabled && item.itemType === "PRODUCT" ? (
+                                <MultiStylistSelector
+                                  item={item}
+                                  resources={resources.filter((resource) => resource.status === "Active")}
+                                  resourceLabel="Sold By (Staff)"
+                                  emptyLabel="No active staff available"
+                                  multipleSelectionLabel="staff"
                                   onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
                                   onPercentChange={(resourceId, value) =>
                                     updateItemStylistPercentage(item.cartKey || item.itemId, resourceId, value)
@@ -7532,6 +7716,18 @@ function ExploreContent({ onReady, onOpenServices }) {
                                   <span style={{ minWidth: 40, color: "rgba(255,255,255,0.8)" }}>
                                     x{item.qty}
                                   </span>
+                                  {item.itemType === "PRODUCT" ? (
+                                    <span className={
+                                      Number(item.qty) * Number(item.retailPackageSizeBaseUnits || 1) >
+                                      Number(item.availableStockBaseUnits || 0)
+                                        ? "quick-billing-retail-stock warning"
+                                        : "quick-billing-retail-stock"
+                                    }>
+                                      {item.retailUnitLabel || "package"}
+                                      {Number(item.qty) * Number(item.retailPackageSizeBaseUnits || 1) >
+                                      Number(item.availableStockBaseUnits || 0) ? " · stock may go negative" : ""}
+                                    </span>
+                                  ) : null}
                                   <div style={{ display: "flex", gap: 6 }}>
                                     <button
                                       type="button"
@@ -7580,11 +7776,34 @@ function ExploreContent({ onReady, onOpenServices }) {
                                     </button>
                                   </div>
                                 </div>
-                                {hrEnabled ? (
+                                {item.itemType !== "PRODUCT" ? <QuickBillingInventoryConsumption
+                                  item={item}
+                                  previewLine={inventoryConsumptionLines.get(String(item.cartKey || item.itemId))}
+                                  settingsStatus={inventoryConsumptionPreview?.settingsStatus}
+                                  loading={inventoryConsumptionLoading}
+                                  requestError={inventoryConsumptionError}
+                                  onCommit={(overrides) =>
+                                    updateItemInventoryOverrides(item.cartKey || item.itemId, overrides)
+                                  }
+                                /> : null}
+                                {hrEnabled && item.itemType !== "PRODUCT" ? (
                                   <MultiStylistSelector
                                     item={item}
                                     resources={resources.filter((resource) => resource.status === "Active")}
                                     resourceLabel={hrSelectorLabel}
+                                    onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
+                                    onPercentChange={(resourceId, value) =>
+                                      updateItemStylistPercentage(item.cartKey || item.itemId, resourceId, value)
+                                    }
+                                  />
+                                ) : null}
+                                {hrEnabled && item.itemType === "PRODUCT" ? (
+                                  <MultiStylistSelector
+                                    item={item}
+                                    resources={resources.filter((resource) => resource.status === "Active")}
+                                    resourceLabel="Sold By (Staff)"
+                                    emptyLabel="No active staff available"
+                                    multipleSelectionLabel="staff"
                                     onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
                                     onPercentChange={(resourceId, value) =>
                                       updateItemStylistPercentage(item.cartKey || item.itemId, resourceId, value)
@@ -8126,6 +8345,13 @@ function ExploreContent({ onReady, onOpenServices }) {
                   },
                 },
                 {
+                  title: "Inventory Management",
+                  description: "Manage products, stock receipts, adjustments, usage, and stock history.",
+                  onClick: () => {
+                    setViewMode("inventory-dashboard");
+                  },
+                },
+                {
                   title: "Enquiries",
                   description: "Review recent and past enquiries, inspect details, and call customers back.",
                   onClick: () => {
@@ -8520,6 +8746,15 @@ function ExploreContent({ onReady, onOpenServices }) {
             {renderDashboardHeader("Membership Plans", () => setViewMode("new-dashboard"))}
 
             <MembershipPlansDashboard vendorId={vendorId} />
+          </div>
+        </div>
+      )}
+      {viewMode === "inventory-dashboard" && (
+        <div className="new-dashboard-overlay">
+          <div className="new-dashboard-shell">
+            {renderDashboardHeader("Inventory Management", () => setViewMode("new-dashboard"))}
+
+            <InventoryDashboard vendorId={vendorId} />
           </div>
         </div>
       )}

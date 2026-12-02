@@ -11,7 +11,7 @@ export function createCompleteStylistReconciliation() {
 
 export function normalizeStylistPerformanceResponse(payload) {
   if (Array.isArray(payload)) {
-    return { data: payload, reconciliation: createCompleteStylistReconciliation() };
+    return { data: payload, retailSales: [], reconciliation: createCompleteStylistReconciliation() };
   }
   const reconciliation = payload?.reconciliation || {};
   const count = Math.max(Number(reconciliation.unreconciledBillCount) || 0, 0);
@@ -20,6 +20,7 @@ export function normalizeStylistPerformanceResponse(payload) {
     : null;
   return {
     data: Array.isArray(payload?.data) ? payload.data : [],
+    retailSales: Array.isArray(payload?.retailSales) ? payload.retailSales : [],
     reconciliation: {
       complete: reconciliation.complete !== false && count === 0,
       unreconciledBillCount: count,

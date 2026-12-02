@@ -1655,6 +1655,52 @@
   line-height: 1.25;
 }
 
+.quick-billing-item-type {
+  display: inline-flex;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border: 1px solid rgba(245, 217, 122, 0.35);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.quick-billing-item-type.product {
+  background: rgba(245, 217, 122, 0.12);
+  color: #f5d97a;
+}
+
+.quick-billing-service-price small {
+  display: block;
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.quick-billing-retail-warning {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(245, 217, 122, 0.25);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 12px;
+}
+
+.quick-billing-retail-stock {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 11px;
+}
+
+.quick-billing-retail-stock.warning {
+  color: #f5bd72;
+}
+
+
 .quick-billing-service-path {
   margin-top: 3px;
   overflow: hidden;

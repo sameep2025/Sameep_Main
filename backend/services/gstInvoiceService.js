@@ -4,6 +4,7 @@ const VendorPriceNode = require("../models/VendorPriceNode");
 const VendorMenuNode = require("../models/VendorMenuNode");
 const VendorCustomPackage = require("../models/VendorCustomPackage");
 const VendorServiceTaxOverride = require("../models/VendorServiceTaxOverride");
+const InventoryProduct = require("../models/InventoryProduct");
 const { calculateGst, GstCalculationError } = require("./gstCalculationService");
 const {
   allocateGstInvoiceNumber,
@@ -17,7 +18,7 @@ const {
   sanitizeGstSettings,
 } = require("./vendorGstSettings");
 
-const ITEM_SOURCES = VendorServiceTaxOverride.ITEM_SOURCES;
+const ITEM_SOURCES = [...VendorServiceTaxOverride.ITEM_SOURCES, "inventory_product"];
 const SAC_PATTERN = /^\d{4,8}$/;
 const HSN_PATTERN = /^\d{4}(?:\d{2}){0,2}$/;
 const NON_TAX_INVOICE_NUMBER_PATTERN = /^NTI\/[a-f0-9]{12}$/;
@@ -60,6 +61,15 @@ function withSession(query, session) {
 }
 
 function itemQuery(source, vendorId, itemId) {
+  if (source === "inventory_product") {
+    return InventoryProduct.findOne({
+      _id: itemId,
+      vendorId,
+      status: "ACTIVE",
+      retailEnabled: true,
+      retailPricePaise: { $ne: null },
+    });
+  }
   const common = { _id: itemId, vendorId, isLeaf: true, price: { $ne: null } };
   if (source === "vendor_price_node") return VendorPriceNode.findOne(common);
   if (source === "vendor_menu_node") {
@@ -73,10 +83,15 @@ async function resolveCanonicalInvoiceItem({ vendorId, billingItem, session }) {
   if (!mongoose.isValidObjectId(itemId)) {
     throw new GstInvoiceError("Bill contains an invalid item identity", "invalid_item_identity");
   }
+  const requestedSource = String(billingItem?.itemSource || "").trim();
+  const sources = requestedSource && ITEM_SOURCES.includes(requestedSource)
+    ? [requestedSource]
+    : ITEM_SOURCES;
   const matches = (
-    await Promise.all(ITEM_SOURCES.map(async (source) => {
+    await Promise.all(sources.map(async (source) => {
       const query = withSession(itemQuery(source, vendorId, itemId), session);
-      const item = await query.select("_id name price").lean();
+      const item = await query.select("_id name price retailPricePaise gstRateBps hsn").lean();
+      if (item && source === "inventory_product") item.price = item.retailPricePaise / 100;
       return item ? { source, item } : null;
     }))
   ).filter(Boolean);
@@ -95,12 +110,13 @@ async function resolveCanonicalInvoiceItem({ vendorId, billingItem, session }) {
       409
     );
   }
-  const overrideQuery = withSession(VendorServiceTaxOverride.findOne({
-    vendorId,
-    serviceSource: source,
-    serviceId: itemId,
-  }), session);
-  const override = await overrideQuery.lean();
+  const override = source === "inventory_product"
+    ? null
+    : await withSession(VendorServiceTaxOverride.findOne({
+        vendorId,
+        serviceSource: source,
+        serviceId: itemId,
+      }), session).lean();
   return { source, item, override, canonicalPricePaise };
 }
 
@@ -111,12 +127,15 @@ async function resolveInvoiceLines({ vendorId, cartItems, settings, session }) {
       throw new GstInvoiceError("Bill item quantity is invalid", "invalid_item_quantity");
     }
     const resolved = await resolveCanonicalInvoiceItem({ vendorId, billingItem, session });
-    const itemType = resolved.override?.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE";
-    const gstRateBps = resolved.override
+    const isRetailProduct = resolved.source === "inventory_product";
+    const itemType = isRetailProduct || resolved.override?.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE";
+    const gstRateBps = isRetailProduct
+      ? resolved.item.gstRateBps
+      : resolved.override
       ? resolved.override.gstRateBps
       : settings.defaultGstRateBps;
     const classificationCode = itemType === "PRODUCT"
-      ? resolved.override?.hsn || ""
+      ? (isRetailProduct ? resolved.item.hsn : resolved.override?.hsn) || ""
       : resolved.override?.sac || settings.defaultSac || "";
     const pattern = itemType === "PRODUCT" ? HSN_PATTERN : SAC_PATTERN;
     if (classificationCode && !pattern.test(classificationCode)) {

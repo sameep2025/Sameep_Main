@@ -9,6 +9,12 @@ import {
 } from "./prepaidActivityPresentation.mjs";
 import { getMembershipRenewalAvailability } from "./membershipRenewalUi.mjs";
 import { getMembershipEligibilityCoverage } from "./membershipEligibilityCoverage.mjs";
+import {
+  buildCategorizedSelectionTree,
+  collectExpandableIds,
+  collectSelectableIds as collectBillableIds,
+  filterTreeBySearch,
+} from "./selectionTreeUtils.mjs";
 import "./MembershipPlansDashboard.css";
 
 const DURATION_OPTIONS = [
@@ -230,30 +236,6 @@ function sameStringSet(left = [], right = []) {
   return left.map(String).every((value) => rightSet.has(value));
 }
 
-function collectBillableIds(nodes = []) {
-  const ids = new Set();
-
-  function walk(node) {
-    if (node?.isBillable) ids.add(String(node.id));
-    (node?.children || []).forEach(walk);
-  }
-
-  nodes.forEach(walk);
-  return Array.from(ids);
-}
-
-function collectExpandableIds(nodes = []) {
-  const ids = [];
-
-  function walk(node) {
-    if ((node?.children || []).length > 0) ids.push(String(node.id));
-    (node?.children || []).forEach(walk);
-  }
-
-  nodes.forEach(walk);
-  return ids;
-}
-
 function buildFallbackTree(items = []) {
   return [
     {
@@ -282,98 +264,21 @@ function getPrepaidItemKey(item = {}) {
 }
 
 function buildPrepaidEligibleTree(items = []) {
-  const roots = [];
-  const groups = new Map();
-  const uniqueItems = Array.from(
-    new Map((Array.isArray(items) ? items : []).map((item) => [getPrepaidItemKey(item), item])).values()
-  ).filter((item) => getPrepaidItemKey(item) !== ":");
-
-  uniqueItems.forEach((item) => {
-    const itemName = String(item?.name || "Unnamed item").trim();
-    const rawPath = Array.isArray(item?.categoryPath)
-      ? item.categoryPath.map((part) => String(part || "").trim()).filter(Boolean)
-      : [];
-    const categoryPath = rawPath[rawPath.length - 1]?.toLowerCase() === itemName.toLowerCase()
-      ? rawPath.slice(0, -1)
-      : rawPath;
-    const categories = categoryPath.length > 0
-      ? categoryPath
-      : [item?.itemKind === "PACKAGE" ? "Packages" : "Services"];
-    let children = roots;
-    let parentKey = "";
-
-    categories.forEach((category) => {
-      const groupKey = `${parentKey}/${category.toLowerCase()}`;
-      let group = groups.get(groupKey);
-      if (!group) {
-        group = {
-          id: `prepaid-group:${groupKey}`,
-          name: category,
-          isBillable: false,
-          children: [],
-        };
-        groups.set(groupKey, group);
-        children.push(group);
-      }
-      children = group.children;
-      parentKey = groupKey;
-    });
-
-    children.push({
-      id: getPrepaidItemKey(item),
+  return buildCategorizedSelectionTree(
+    (Array.isArray(items) ? items : []).map((item) => ({
+      key: getPrepaidItemKey(item),
       sourceType: item.itemSource,
-      name: itemName,
+      name: item.name || "Unnamed item",
       price: Number(item.price || 0),
-      path: rawPath,
-      isLeaf: true,
-      isBillable: true,
+      path: item.categoryPath,
       itemKind: item.itemKind,
       prepaidItem: item,
-      children: [],
-    });
-  });
-
-  const addCounts = (nodes) => nodes.map((node) => {
-    const children = addCounts(node.children || []);
-    return {
-      ...node,
-      children,
-      eligibleDescendantCount: node.isBillable
-        ? 1
-        : children.reduce((total, child) => total + child.eligibleDescendantCount, 0),
-    };
-  });
-
-  return addCounts(roots);
-}
-
-function nodeMatchesSearch(node, query) {
-  if (!query) return true;
-  const haystack = [
-    node?.name,
-    ...(Array.isArray(node?.path) ? node.path : []),
-    node?.sourceType,
-    node?.itemKind,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  return haystack.includes(query);
-}
-
-function filterTreeBySearch(nodes = [], rawQuery = "") {
-  const query = rawQuery.trim().toLowerCase();
-  if (!query) return nodes;
-
-  return nodes
-    .map((node) => {
-      const children = filterTreeBySearch(node.children || [], rawQuery);
-      if (nodeMatchesSearch(node, query) || children.length > 0) {
-        return { ...node, children };
-      }
-      return null;
-    })
-    .filter(Boolean);
+    })),
+    {
+      groupPrefix: "prepaid-group",
+      fallbackCategory: (item) => item.itemKind === "PACKAGE" ? "Packages" : "Services",
+    }
+  );
 }
 
 function TreeCheckbox({ checked, indeterminate, onChange, ariaLabel }) {

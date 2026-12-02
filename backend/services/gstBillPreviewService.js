@@ -6,6 +6,7 @@ const VendorPriceNode = require("../models/VendorPriceNode");
 const VendorMenuNode = require("../models/VendorMenuNode");
 const VendorCustomPackage = require("../models/VendorCustomPackage");
 const VendorServiceTaxOverride = require("../models/VendorServiceTaxOverride");
+const InventoryProduct = require("../models/InventoryProduct");
 const { calculateGst, GstCalculationError } = require("./gstCalculationService");
 const {
   GSTIN_PATTERN,
@@ -19,7 +20,7 @@ const {
 const { calculateMembershipBillingPreview } = require("../utils/membershipBillingCalculator");
 const { normalizeBillingQuantity } = require("../utils/billingItemQuantity");
 
-const ITEM_SOURCES = VendorServiceTaxOverride.ITEM_SOURCES;
+const ITEM_SOURCES = [...VendorServiceTaxOverride.ITEM_SOURCES, "inventory_product"];
 
 class GstBillPreviewError extends Error {
   constructor(message, code, status = 400) {
@@ -65,6 +66,15 @@ function resolveSupportedPlaceOfSupply(settings, input = {}) {
 }
 
 function itemQuery(source, vendorId, itemId) {
+  if (source === "inventory_product") {
+    return InventoryProduct.findOne({
+      _id: itemId,
+      vendorId,
+      status: "ACTIVE",
+      retailEnabled: true,
+      retailPricePaise: { $ne: null },
+    });
+  }
   const common = { _id: itemId, vendorId, isLeaf: true, price: { $ne: null } };
   if (source === "vendor_price_node") return VendorPriceNode.findOne(common);
   if (source === "vendor_menu_node") {
@@ -87,7 +97,10 @@ async function resolveCanonicalItem({ vendorId, itemId, itemSource }) {
   const matches = (
     await Promise.all(
       sources.map(async (source) => {
-        const item = await itemQuery(source, vendorId, itemId).select("_id name price").lean();
+        const item = await itemQuery(source, vendorId, itemId)
+          .select("_id name price retailPricePaise gstRateBps hsn")
+          .lean();
+        if (item && source === "inventory_product") item.price = item.retailPricePaise / 100;
         return item ? { source, item } : null;
       })
     )
@@ -189,15 +202,18 @@ async function resolveTaxedItems({ vendorId, items, settings }) {
         itemId,
         itemSource: input.itemSource,
       });
-      const override = await VendorServiceTaxOverride.findOne({
-        vendorId,
-        serviceSource: source,
-        serviceId: itemId,
-      }).lean();
-      const itemType = override?.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE";
-      const gstRateBps = override ? override.gstRateBps : settings.defaultGstRateBps;
+      const override = source === "inventory_product"
+        ? null
+        : await VendorServiceTaxOverride.findOne({
+            vendorId,
+            serviceSource: source,
+            serviceId: itemId,
+          }).lean();
+      const isRetailProduct = source === "inventory_product";
+      const itemType = isRetailProduct || override?.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE";
+      const gstRateBps = isRetailProduct ? item.gstRateBps : override ? override.gstRateBps : settings.defaultGstRateBps;
       const classificationCode = itemType === "PRODUCT"
-        ? override?.hsn || ""
+        ? (isRetailProduct ? item.hsn : override?.hsn) || ""
         : override?.sac || settings.defaultSac || "";
       if (!Number.isInteger(gstRateBps) || gstRateBps < 0 || gstRateBps > 10000) {
         throw new GstBillPreviewError(`${item.name} has an invalid GST rate`, "invalid_item_gst_rate");

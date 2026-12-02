@@ -56,6 +56,7 @@ async function normalizeCartStylistAllocations({
   cartItems = [],
   vendorId,
   VendorResourceModel = VendorResource,
+  session = null,
 } = {}) {
   const parsedItems = cartItems.map((item) => ({ item, allocations: parseItemAllocations(item) }));
   const resourceIds = [...new Set(
@@ -76,11 +77,13 @@ async function normalizeCartStylistAllocations({
     );
   }
 
-  const resources = await VendorResourceModel.find({
+  const resourceQuery = VendorResourceModel.find({
     _id: { $in: resourceIds },
     vendorId,
     status: "Active",
-  }).select("_id name").lean();
+  }).select("_id name");
+  if (session && typeof resourceQuery.session === "function") resourceQuery.session(session);
+  const resources = await resourceQuery.lean();
   const resourceMap = new Map(resources.map((resource) => [String(resource._id), resource]));
   if (resourceMap.size !== resourceIds.length) {
     throw new BillingStylistAllocationError(

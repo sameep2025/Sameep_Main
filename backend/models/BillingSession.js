@@ -15,12 +15,158 @@ const StylistAllocationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const InventoryConsumptionOverrideSchema = new mongoose.Schema(
+  {
+    mappingId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "InventoryServiceMapping",
+      required: true,
+    },
+    totalConsumptionBaseUnits: {
+      type: Number,
+      min: 0,
+      required: true,
+      validate: { validator: Number.isSafeInteger, message: "inventory override must be a whole number" },
+    },
+  },
+  { _id: false }
+);
+
+const InventoryLineConsumptionSchema = new mongoose.Schema(
+  {
+    mappingId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    productId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    productName: { type: String, trim: true, required: true },
+    baseUnit: { type: String, enum: ["ml", "g", "pcs"], required: true },
+    defaultConsumptionPerService: {
+      type: Number, min: 0, required: true,
+      validate: { validator: Number.isSafeInteger, message: "default consumption must be a whole number" },
+    },
+    defaultTotalConsumptionBaseUnits: {
+      type: Number, min: 0, required: true,
+      validate: { validator: Number.isSafeInteger, message: "default total consumption must be a whole number" },
+    },
+    overrideTotalConsumptionBaseUnits: {
+      type: Number, min: 0, default: null,
+      validate: {
+        validator: (value) => value === null || Number.isSafeInteger(value),
+        message: "override consumption must be a whole number",
+      },
+    },
+    finalConsumptionBaseUnits: {
+      type: Number, min: 0, required: true,
+      validate: { validator: Number.isSafeInteger, message: "final consumption must be a whole number" },
+    },
+  },
+  { _id: false }
+);
+
+const InventoryBillLineSnapshotSchema = new mongoose.Schema(
+  {
+    lineIndex: { type: Number, min: 0, required: true },
+    lineKey: { type: String, trim: true, default: "" },
+    serviceSource: {
+      type: String,
+      enum: ["vendor_price_node", "vendor_menu_node", "custom_package", null],
+      default: null,
+    },
+    serviceId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    serviceName: { type: String, trim: true, default: "" },
+    serviceQuantity: { type: Number, min: 0, required: true },
+    consumptions: { type: [InventoryLineConsumptionSchema], default: [] },
+  },
+  { _id: false }
+);
+
+const InventoryAggregatedDeductionSchema = new mongoose.Schema(
+  {
+    productId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    productName: { type: String, trim: true, required: true },
+    baseUnit: { type: String, enum: ["ml", "g", "pcs"], required: true },
+    finalConsumptionBaseUnits: {
+      type: Number, min: 0, required: true,
+      validate: { validator: Number.isSafeInteger, message: "aggregated consumption must be a whole number" },
+    },
+    serviceDeductionQuantityBaseUnits: {
+      type: Number, min: 0, default: 0,
+      validate: { validator: Number.isSafeInteger, message: "service deduction quantity must be a whole number" },
+    },
+    retailDeductionQuantityBaseUnits: {
+      type: Number, min: 0, default: 0,
+      validate: { validator: Number.isSafeInteger, message: "retail deduction quantity must be a whole number" },
+    },
+    deductionQuantityBaseUnits: {
+      type: Number, min: 0, required: true,
+      validate: { validator: Number.isSafeInteger, message: "deduction quantity must be a whole number" },
+    },
+    mappingIds: [{ type: mongoose.Schema.Types.ObjectId }],
+  },
+  { _id: false }
+);
+
+const InventoryRetailLineSnapshotSchema = new mongoose.Schema(
+  {
+    lineIndex: { type: Number, min: 0, required: true },
+    lineKey: { type: String, trim: true, default: "" },
+    productId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    productName: { type: String, trim: true, required: true },
+    quantityPackages: {
+      type: Number, min: 1, required: true,
+      validate: { validator: Number.isSafeInteger, message: "retail quantity must be a whole number" },
+    },
+    packageSizeBaseUnits: {
+      type: Number, min: 1, required: true,
+      validate: { validator: Number.isSafeInteger, message: "package size must be a whole number" },
+    },
+    packageLabel: { type: String, trim: true, default: "package" },
+    baseUnit: { type: String, enum: ["ml", "g", "pcs"], required: true },
+    unitPricePaise: { type: Number, min: 0, required: true },
+    totalPricePaise: { type: Number, min: 0, required: true },
+    deductionQuantityBaseUnits: {
+      type: Number, min: 1, required: true,
+      validate: { validator: Number.isSafeInteger, message: "retail deduction must be a whole number" },
+    },
+    staffAllocations: { type: [StylistAllocationSchema], default: undefined },
+    retailStaffId: { type: mongoose.Schema.Types.ObjectId, ref: "VendorResource", default: null },
+    retailStaffNameSnapshot: { type: String, trim: true, maxlength: 160, default: "" },
+  },
+  { _id: false }
+);
+
+const InventoryConsumptionSnapshotSchema = new mongoose.Schema(
+  {
+    version: { type: String, required: true },
+    settingsStatus: {
+      type: String,
+      enum: ["DISABLED", "ACTIVE", "PAUSED"],
+      required: true,
+    },
+    deductionApplied: { type: Boolean, required: true },
+    roundingPolicy: { type: String, required: true },
+    lines: { type: [InventoryBillLineSnapshotSchema], default: [] },
+    retailLines: { type: [InventoryRetailLineSnapshotSchema], default: [] },
+    aggregatedProducts: { type: [InventoryAggregatedDeductionSchema], default: [] },
+    deductionStatus: {
+      type: String,
+      enum: ["SKIPPED", "PENDING", "APPLIED", "FAILED"],
+      default: "SKIPPED",
+    },
+    deductionAttempts: { type: Number, min: 0, default: 0 },
+    deductionLastAttemptAt: { type: Date, default: null },
+    deductionAppliedAt: { type: Date, default: null },
+    deductionFailureCode: { type: String, trim: true, maxlength: 100, default: "" },
+    deductionFailureMessage: { type: String, trim: true, maxlength: 240, default: "" },
+  },
+  { _id: false }
+);
+
 const BillingItemSchema = new mongoose.Schema(
   {
     itemId: mongoose.Schema.Types.ObjectId,
+    lineKey: { type: String, trim: true, maxlength: 180, default: "" },
     itemSource: {
       type: String,
-      enum: ["vendor_price_node", "vendor_menu_node", "custom_package"],
+      enum: ["vendor_price_node", "vendor_menu_node", "custom_package", "inventory_product"],
       default: undefined,
     },
     itemType: {
@@ -54,6 +200,19 @@ const BillingItemSchema = new mongoose.Schema(
       type: [StylistAllocationSchema],
       default: undefined,
     },
+
+    inventoryConsumptionOverrides: {
+      type: [InventoryConsumptionOverrideSchema],
+      default: undefined,
+    },
+
+    retailUnitLabel: { type: String, trim: true, maxlength: 80, default: undefined },
+    retailPackageSizeBaseUnits: { type: Number, min: 1, default: undefined },
+    retailBaseUnit: { type: String, enum: ["ml", "g", "pcs"], default: undefined },
+    retailGstRateBps: { type: Number, min: 0, max: 10000, default: undefined },
+    retailHsn: { type: String, trim: true, maxlength: 8, default: undefined },
+    retailStaffId: { type: mongoose.Schema.Types.ObjectId, ref: "VendorResource", default: null },
+    retailStaffNameSnapshot: { type: String, trim: true, maxlength: 160, default: "" },
 
     membershipEligible: {
       type: Boolean,
@@ -356,6 +515,11 @@ const BillingSessionSchema = new mongoose.Schema(
     },
     prepaidSettlementSnapshot: {
       type: PrepaidSettlementSnapshotSchema,
+      default: undefined,
+      immutable: true,
+    },
+    inventoryConsumptionSnapshot: {
+      type: InventoryConsumptionSnapshotSchema,
       default: undefined,
       immutable: true,
     },

@@ -82,6 +82,7 @@ const {
 const customerPortalRoutes = require("./routes/customerPortalRoutes");
 const publicVendorHighlightsRoutes = require("./routes/publicVendorHighlightsRoutes");
 const vendorSubscriptionRoutes = require("./routes/vendorSubscriptionRoutes");
+const vendorInventoryRoutes = require("./routes/vendorInventoryRoutes");
 
 const vendorPriceNodeRoutes = require(
   path.resolve(__dirname, "routes", "vendorPriceNodeRoutes")
@@ -105,6 +106,7 @@ const allowedHeaders = [
   "x-root-category-id",
   "x-vendor-id",
   "x-actor-role",
+  "Idempotency-Key",
 ];
 
 app.use(
@@ -218,6 +220,7 @@ app.use("/api/vendor/membership-plans", vendorMembershipPlanRoutes);
 app.use("/api/vendor/customer-memberships", vendorCustomerMembershipRoutes);
 app.use("/api/vendor/prepaid-wallets", vendorPrepaidWalletRoutes);
 app.use("/api/vendor/subscription", vendorSubscriptionRoutes);
+app.use("/api/vendor/inventory", vendorInventoryRoutes);
 // Vendor Dashboard APIs
 app.use("/api/vendor/dashboard", require("./routes/vendorDashboardRoutes"));
 app.use("/api/vendor/dashboard", require("./routes/customerAnalyticsRoutes"));

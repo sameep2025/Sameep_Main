@@ -11,6 +11,9 @@ const {
   offerDateToYmd,
   validateOfferDateRange,
 } = require("../utils/offerValidity");
+const {
+  refreshServiceMappingLifecycle,
+} = require("../services/inventoryServiceMappingService");
 
 const router = express.Router();
 
@@ -274,6 +277,12 @@ router.post("/sync", requireVendorBodyWriteAccess(), async (req, res) => {
         },
       });
     }
+
+    await refreshServiceMappingLifecycle({
+      vendorId,
+      serviceSource: "vendor_price_node",
+      serviceIds: allNodes.map((node) => node._id),
+    });
 
     // Execute in bulk
     if (linkOps.length) {
@@ -676,6 +685,11 @@ router.put("/update", async (req, res) => {
       record.visibleToVendor = visibleToVendor;
 
     await record.save();
+    await refreshServiceMappingLifecycle({
+      vendorId: record.vendorId,
+      serviceSource: "vendor_price_node",
+      serviceIds: [record._id],
+    });
 
     return res.json({
       message: "Vendor price node updated successfully",

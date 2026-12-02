@@ -1,0 +1,3 @@
+.retail-sales-performance { margin-top: 22px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.08); }
+.retail-sales-title { color: #f5d97a; font-size: 15px; font-weight: 700; }.retail-sales-performance > p { margin: 5px 0 12px; color: rgba(255,255,255,.55); font-size: 11px; }
+.retail-sales-list { display: grid; gap: 9px; }.retail-sales-list article { display: grid; gap: 5px; padding: 13px; border: 1px solid rgba(245,217,122,.16); border-radius: 13px; background: rgba(255,255,255,.025); }.retail-sales-list article > span { color: rgba(255,255,255,.55); font-size: 11px; }.retail-sales-list article > div { display: flex; flex-wrap: wrap; gap: 12px; color: rgba(255,255,255,.65); font-size: 11px; }.retail-sales-list article > div strong { color: #f5d97a; }

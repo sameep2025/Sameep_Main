@@ -520,6 +520,31 @@ function getStylistRowLabel(item = {}) {
   return resourceName || NO_STYLIST_SELECTED_LABEL;
 }
 
+function expandRetailRevenueLine(line = {}) {
+  const allocations = Array.isArray(line.item?.stylistAllocations)
+    ? line.item.stylistAllocations
+    : [];
+  if (allocations.length) {
+    return expandStylistRevenueLine(line).map((row, index) => ({
+      ...row,
+      allocatedProductQuantity:
+        toSafeNumber(line.item?.qty) * toSafeNumber(allocations[index]?.allocationBps) / 10000,
+    }));
+  }
+  const legacyStaffId = String(line.item?.retailStaffId || "").trim();
+  return [{
+    ...line,
+    item: legacyStaffId
+      ? {
+          ...line.item,
+          resourceId: legacyStaffId,
+          resourceName: String(line.item?.retailStaffNameSnapshot || "").trim(),
+        }
+      : line.item,
+    allocatedProductQuantity: toSafeNumber(line.item?.qty),
+  }];
+}
+
 function getNormalizedCustomerPhone(bill = {}) {
   const digits = String(bill.customerPhoneSnapshot || "").replace(/\D/g, "");
   if (digits.length < 10) return "";
@@ -944,6 +969,7 @@ exports.getTopServices = async (req, res) => {
         },
       },
       { $unwind: "$cartItems" },
+      { $match: { "cartItems.itemType": { $ne: "PRODUCT" } } },
       {
         $group: {
           _id: "$cartItems.name",
@@ -1323,11 +1349,13 @@ exports.getStylistPerformance = async (req, res) => {
       }
     }
     const grouped = new Map();
+    const retailGrouped = new Map();
     const reconciliationIssues = [];
 
     for (const bill of reportingBills) {
       const performedStylistKeys = new Set();
       let attributedLines;
+      let retailLines;
       try {
         const breakdown = buildReportItemBreakdown(bill, membershipMap);
         const allocation = reconcileStylistBillRevenue({
@@ -1335,7 +1363,12 @@ exports.getStylistPerformance = async (req, res) => {
           lineBreakdown: breakdown.lines,
           membershipAllocationUnavailable: breakdown.membershipAllocationUnavailable,
         });
-        attributedLines = allocation.lines.flatMap(expandStylistRevenueLine);
+        attributedLines = allocation.lines
+          .filter((line) => line.item?.itemType !== "PRODUCT")
+          .flatMap(expandStylistRevenueLine);
+        retailLines = allocation.lines
+          .filter((line) => line.item?.itemType === "PRODUCT")
+          .flatMap(expandRetailRevenueLine);
       } catch (error) {
         if (!(error instanceof StylistRevenueAllocationError)) throw error;
         const financials = buildUnreconciledBillFinancials(bill);
@@ -1366,6 +1399,33 @@ exports.getStylistPerformance = async (req, res) => {
         performedStylistKeys.add(key);
       }
 
+      for (const {
+        item,
+        grossRevenue,
+        allocatedDiscounts,
+        netRevenue,
+        allocatedProductQuantity,
+      } of retailLines) {
+        const staffId = String(item?.resourceId || "").trim();
+        const key = staffId ? `staff:${staffId}` : "unassigned";
+        const existing = retailGrouped.get(key) || {
+          _id: key,
+          staffId,
+          staff: String(item?.resourceName || "").trim() || "Unassigned",
+          grossRevenue: 0,
+          allocatedDiscounts: 0,
+          netRevenue: 0,
+          productsSold: 0,
+          billIds: new Set(),
+        };
+        existing.grossRevenue += toSafeNumber(grossRevenue);
+        existing.allocatedDiscounts += toSafeNumber(allocatedDiscounts);
+        existing.netRevenue += toSafeNumber(netRevenue);
+        existing.productsSold += toSafeNumber(allocatedProductQuantity);
+        if (bill._id) existing.billIds.add(String(bill._id));
+        retailGrouped.set(key, existing);
+      }
+
       const customerIdentity = getBillCustomerIdentity(bill, customerIdentityByPhone);
       const billIdentity = String(bill._id || "");
       for (const key of performedStylistKeys) {
@@ -1391,9 +1451,23 @@ exports.getStylistPerformance = async (req, res) => {
         unidentifiedCustomerBills: row.unidentifiedBillIds.size,
       }))
       .sort((left, right) => right.netRevenue - left.netRevenue);
+    const retailSales = Array.from(retailGrouped.values())
+      .map((row) => ({
+        _id: row._id,
+        staffId: row.staffId,
+        staff: row.staff,
+        grossRevenue: Math.round(row.grossRevenue * 100) / 100,
+        allocatedDiscounts: Math.round(row.allocatedDiscounts * 100) / 100,
+        netRevenue: Math.round(row.netRevenue * 100) / 100,
+        revenue: Math.round(row.netRevenue * 100) / 100,
+        productsSold: Math.round(row.productsSold * 10000) / 10000,
+        bills: row.billIds.size,
+      }))
+      .sort((left, right) => right.netRevenue - left.netRevenue);
 
     res.json({
       data: result,
+      retailSales,
       reconciliation: buildStylistReconciliation(reconciliationIssues),
     });
   } catch (err) {

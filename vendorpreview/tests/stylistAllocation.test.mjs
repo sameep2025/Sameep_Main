@@ -78,6 +78,7 @@ test("compact summaries and totals cover zero, one, two and three selections", (
   assert.equal(getStylistSelectionSummary(one), "A");
   assert.equal(getStylistSelectionSummary(two), "A, B");
   assert.equal(getStylistSelectionSummary(three), "3 stylists selected");
+  assert.equal(getStylistSelectionSummary(three, "Sold By (Staff)", "staff"), "3 staff selected");
   assert.equal(getStylistAllocationTotalPercent(three), 100);
 
   const invalid = {
@@ -97,5 +98,6 @@ test("Quick Billing renders a compact multi-select and serializes allocations", 
   assert.match(exploreSource, /const stylistAllocations = serializeStylistAllocations\(item\)/);
   assert.match(exploreSource, /\n\s*stylistAllocations,\r?\n/);
   assert.match(exploreSource, /!stylistAllocationError/);
-  assert.equal((exploreSource.match(/<MultiStylistSelector/g) || []).length, 2);
+  assert.equal((exploreSource.match(/<MultiStylistSelector/g) || []).length, 4);
+  assert.equal((exploreSource.match(/resourceLabel="Sold By \(Staff\)"/g) || []).length, 2);
 });

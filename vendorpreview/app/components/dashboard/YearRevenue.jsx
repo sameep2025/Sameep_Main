@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
 import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary, { addPrepaidReporting } from "./PrepaidRevenueSummary";
 import {
@@ -58,6 +59,7 @@ export default function YearRevenue({
   const [selectedMonthKey, setSelectedMonthKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [stylists, setStylists] = useState([]);
+  const [retailSales, setRetailSales] = useState([]);
   const [stylistReconciliation, setStylistReconciliation] = useState(
     createCompleteStylistReconciliation
   );
@@ -77,6 +79,7 @@ export default function YearRevenue({
       setSelectedMonthKey("");
       setLoading(false);
       setStylists([]);
+      setRetailSales([]);
       setStylistReconciliation(createCompleteStylistReconciliation());
       setLoadingStylists(false);
       return;
@@ -155,6 +158,7 @@ export default function YearRevenue({
   useEffect(() => {
     if (!vendorId) {
       setStylists([]);
+      setRetailSales([]);
       setStylistReconciliation(createCompleteStylistReconciliation());
       setLoadingStylists(false);
       return;
@@ -166,6 +170,7 @@ export default function YearRevenue({
       if (!hrEnabled) {
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
           setLoadingStylists(false);
         }
@@ -202,12 +207,14 @@ export default function YearRevenue({
 
         if (!cancelled) {
           setStylists(normalized.data);
+          setRetailSales(normalized.retailSales);
           setStylistReconciliation(normalized.reconciliation);
         }
       } catch (error) {
         console.error(`Failed to fetch ${hrLabelSingular.toLowerCase()} performance`, error);
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
         }
       } finally {
@@ -511,6 +518,7 @@ export default function YearRevenue({
               ))}
             </div>
           )}
+          <RetailSalesPerformance rows={retailSales} />
         </div>
       )}
     </section>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
 import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary from "./PrepaidRevenueSummary";
 import {
@@ -84,6 +85,7 @@ export default function MonthRevenue({
   const [summary, setSummary] = useState(() => createEmptyRevenueSummary());
   const [loading, setLoading] = useState(true);
   const [stylists, setStylists] = useState([]);
+  const [retailSales, setRetailSales] = useState([]);
   const [stylistReconciliation, setStylistReconciliation] = useState(
     createCompleteStylistReconciliation
   );
@@ -106,6 +108,7 @@ export default function MonthRevenue({
       setSummary(createEmptyRevenueSummary());
       setLoading(false);
       setStylists([]);
+      setRetailSales([]);
       setStylistReconciliation(createCompleteStylistReconciliation());
       setLoadingStylists(false);
       return;
@@ -148,6 +151,7 @@ export default function MonthRevenue({
       if (!hrEnabled) {
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
           setLoadingStylists(false);
         }
@@ -170,12 +174,14 @@ export default function MonthRevenue({
 
         if (!cancelled) {
           setStylists(normalized.data);
+          setRetailSales(normalized.retailSales);
           setStylistReconciliation(normalized.reconciliation);
         }
       } catch (error) {
         console.error(`Failed to fetch ${hrLabelSingular.toLowerCase()} performance`, error);
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
         }
       } finally {
@@ -348,6 +354,7 @@ export default function MonthRevenue({
               ))}
             </div>
           )}
+          <RetailSalesPerformance rows={retailSales} />
         </div>
       )}
     </section>

@@ -10,6 +10,8 @@ export default function MultiStylistSelector({
   item,
   resources,
   resourceLabel,
+  emptyLabel = "No active stylists available",
+  multipleSelectionLabel = "stylists",
   onToggle,
   onPercentChange,
 }) {
@@ -18,7 +20,7 @@ export default function MultiStylistSelector({
   const selectedIds = new Set(allocations.map(({ resourceId }) => resourceId));
   const error = getStylistAllocationError(item);
   const totalPercent = getStylistAllocationTotalPercent(item);
-  const summary = getStylistSelectionSummary(item, resourceLabel);
+  const summary = getStylistSelectionSummary(item, resourceLabel, multipleSelectionLabel);
 
   return (
     <div className="quick-billing-stylist-selector">
@@ -64,7 +66,7 @@ export default function MultiStylistSelector({
                 </div>
               );
             }) : (
-              <div className="quick-billing-stylist-empty">No active stylists available</div>
+              <div className="quick-billing-stylist-empty">{emptyLabel}</div>
             )}
           </div>
           {allocations.length > 1 ? (

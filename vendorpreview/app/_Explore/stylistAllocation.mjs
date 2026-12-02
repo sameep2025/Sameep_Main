@@ -88,13 +88,17 @@ export function getStylistAllocationTotalPercent(item = {}) {
   return parsed.reduce((sum, allocationBps) => sum + allocationBps, 0) / 100;
 }
 
-export function getStylistSelectionSummary(item = {}, resourceLabel = "Stylist") {
+export function getStylistSelectionSummary(
+  item = {},
+  resourceLabel = "Stylist",
+  multipleSelectionLabel = "stylists"
+) {
   const allocations = getItemStylistAllocations(item);
   if (!allocations.length) return `Select ${resourceLabel}`;
   if (allocations.length <= 2) {
     return allocations.map(({ resourceName }) => resourceName).filter(Boolean).join(", ");
   }
-  return `${allocations.length} stylists selected`;
+  return `${allocations.length} ${multipleSelectionLabel} selected`;
 }
 
 export function serializeStylistAllocations(item = {}) {

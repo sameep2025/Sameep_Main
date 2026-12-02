@@ -86,6 +86,79 @@ test("fully reconciled reports return complete metadata and unchanged valid tota
   assert.equal(res.payload.data[0].revenue, 90);
 });
 
+test("retail attribution is reported separately without changing service performance", async () => {
+  const retailStaffId = new mongoose.Types.ObjectId();
+  const secondRetailStaffId = new mongoose.Types.ObjectId();
+  const res = await runStylistReport({
+    bills: [
+      validBill({
+        grossAmount: 300,
+        discountAmount: 30,
+        cartItems: [
+          { name: "Haircut", itemType: "SERVICE", qty: 1, total: 100, resourceName: "Ravi" },
+          {
+            name: "Shampoo",
+            itemType: "PRODUCT",
+            qty: 2,
+            total: 200,
+            stylistAllocations: [
+              { resourceId: retailStaffId, resourceName: "Meera", allocationBps: 6000 },
+              { resourceId: secondRetailStaffId, resourceName: "Anita", allocationBps: 4000 },
+            ],
+          },
+        ],
+      }),
+      validBill({
+        grossAmount: 50,
+        discountAmount: 0,
+        cartItems: [{ name: "Serum", itemType: "PRODUCT", qty: 1, total: 50 }],
+      }),
+    ],
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.data.length, 1);
+  assert.equal(res.payload.data[0].stylist, "Ravi");
+  assert.equal(res.payload.data[0].grossRevenue, 100);
+  assert.equal(res.payload.data[0].services, 1);
+  assert.equal(res.payload.retailSales.length, 3);
+  const meera = res.payload.retailSales.find((row) => row.staff === "Meera");
+  const anita = res.payload.retailSales.find((row) => row.staff === "Anita");
+  const unassigned = res.payload.retailSales.find((row) => row.staff === "Unassigned");
+  assert.deepEqual(
+    [meera.grossRevenue, meera.allocatedDiscounts, meera.netRevenue, meera.productsSold],
+    [120, 12, 108, 1.2]
+  );
+  assert.deepEqual(
+    [anita.grossRevenue, anita.allocatedDiscounts, anita.netRevenue, anita.productsSold],
+    [80, 8, 72, 0.8]
+  );
+  assert.deepEqual(
+    [unassigned.grossRevenue, unassigned.allocatedDiscounts, unassigned.netRevenue, unassigned.productsSold],
+    [50, 0, 50, 1]
+  );
+});
+
+test("historical single-staff retail attribution remains compatible", async () => {
+  const retailStaffId = new mongoose.Types.ObjectId();
+  const res = await runStylistReport({
+    bills: [validBill({
+      cartItems: [{
+        name: "Legacy retail",
+        itemType: "PRODUCT",
+        qty: 1,
+        total: 100,
+        retailStaffId,
+        retailStaffNameSnapshot: "Legacy Seller",
+      }],
+    })],
+  });
+  assert.equal(res.payload.data.length, 0);
+  assert.equal(res.payload.retailSales.length, 1);
+  assert.equal(res.payload.retailSales[0].staff, "Legacy Seller");
+  assert.equal(res.payload.retailSales[0].netRevenue, 90);
+});
+
 test("one ambiguous bill does not hide valid stylist performance", async () => {
   const badBill = ambiguousBill();
   const res = await runStylistReport({ bills: [validBill(), badBill] });

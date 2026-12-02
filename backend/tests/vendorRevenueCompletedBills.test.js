@@ -8,6 +8,7 @@ const BillingSession = require("../models/BillingSession");
 const Customer = require("../models/Customer");
 const CustomerMembership = require("../models/CustomerMembership");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
+const InventoryStockLedger = require("../models/InventoryStockLedger");
 const Transaction = require("../models/Transaction");
 const Vendor = require("../models/DummyVendor");
 const VendorCustomerProfile = require("../models/VendorCustomerProfile");
@@ -2593,6 +2594,7 @@ test("vendor historical bill detail returns persisted bill data without side eff
     loyaltyCreate: LoyaltyLedger.create,
     customerFindById: Customer.findById,
     vendorFindById: Vendor.findById,
+    inventoryLedgerFind: InventoryStockLedger.find,
   };
   const state = {
     billingCreates: 0,
@@ -2636,7 +2638,42 @@ test("vendor historical bill detail returns persisted bill data without side eff
         membershipDiscountApplied: true,
         resourceName: "Sameep",
       },
+      {
+        name: "Unmapped Consultation",
+        itemType: "SERVICE",
+        qty: 1,
+        price: 0,
+        total: 0,
+        finalLineAmount: 0,
+      },
     ],
+    inventoryConsumptionSnapshot: {
+      version: "INVENTORY_BILL_V1",
+      settingsStatus: "ACTIVE",
+      deductionApplied: true,
+      deductionStatus: "APPLIED",
+      roundingPolicy: "WHOLE_BASE_UNITS",
+      lines: [{
+        lineIndex: 0,
+        lineKey: "hair-spa",
+        serviceName: "Hair Spa",
+        serviceQuantity: 1,
+        consumptions: [{
+          productId: new mongoose.Types.ObjectId("690000000000000000000099"),
+          productName: "Spa Cream",
+          baseUnit: "ml",
+          finalConsumptionBaseUnits: 20,
+        }],
+      }],
+      aggregatedProducts: [{
+        productId: new mongoose.Types.ObjectId("690000000000000000000099"),
+        productName: "Spa Cream",
+        baseUnit: "ml",
+        deductionQuantityBaseUnits: 20,
+        serviceDeductionQuantityBaseUnits: 20,
+        retailDeductionQuantityBaseUnits: 0,
+      }],
+    },
   };
 
   BillingSession.findById = () => ({
@@ -2680,12 +2717,31 @@ test("vendor historical bill detail returns persisted bill data without side eff
       location: { address: "Test Address" },
     }),
   });
+  InventoryStockLedger.find = () => ({
+    sort() { return this; },
+    populate() { return this; },
+    lean: async () => [{
+      _id: new mongoose.Types.ObjectId(),
+      vendorId: bill.vendorId,
+      productId: {
+        _id: new mongoose.Types.ObjectId("690000000000000000000099"),
+        name: "Current name must not replace snapshot",
+        baseUnit: "ml",
+      },
+      movementType: "SERVICE_CONSUMPTION",
+      quantityDeltaBaseUnits: -20,
+      quantityBeforeBaseUnits: 100,
+      quantityAfterBaseUnits: 80,
+      knownMovementCostPaise: 1200,
+    }],
+  });
 
   try {
     const res = buildCompletionResponse();
     await billingController.getVendorHistoricalBillDetails(
       {
         params: { billingSessionId: COMPLETED_BILL_ID },
+        query: { includeInventoryMovements: "true" },
         vendorWriteAuth: { vendorId: VENDOR_ID },
       },
       res
@@ -2696,6 +2752,10 @@ test("vendor historical bill detail returns persisted bill data without side eff
     assert.equal(res.payload.data.customer.label, "+919999999999");
     assert.equal(res.payload.data.vendor.businessName, "Test Salon");
     assert.equal(res.payload.data.items[0].name, "Hair Spa");
+    assert.equal(res.payload.data.items[1].name, "Unmapped Consultation");
+    assert.equal(res.payload.data.inventoryMovements.length, 1);
+    assert.equal(res.payload.data.inventoryMovements[0].product.name, "Spa Cream");
+    assert.equal(res.payload.data.inventoryMovements[0].breakdown[0].serviceName, "Hair Spa");
     assert.equal(res.payload.data.totals.billValue, 1000);
     assert.equal(res.payload.data.totals.discountAmount, 100);
     assert.equal(res.payload.data.totals.membershipDiscountAmount, 60);
@@ -2719,6 +2779,7 @@ test("vendor historical bill detail returns persisted bill data without side eff
     LoyaltyLedger.create = originals.loyaltyCreate;
     Customer.findById = originals.customerFindById;
     Vendor.findById = originals.vendorFindById;
+    InventoryStockLedger.find = originals.inventoryLedgerFind;
   }
 });
 

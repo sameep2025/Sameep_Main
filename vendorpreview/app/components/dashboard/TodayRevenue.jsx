@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
 import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary from "./PrepaidRevenueSummary";
 import {
@@ -171,6 +172,7 @@ function TodayRevenue({
   const [bills, setBills] = useState([]);
   const [summary, setSummary] = useState(() => createEmptyRevenueSummary());
   const [stylists, setStylists] = useState([]);
+  const [retailSales, setRetailSales] = useState([]);
   const [stylistReconciliation, setStylistReconciliation] = useState(
     createCompleteStylistReconciliation
   );
@@ -190,6 +192,7 @@ function TodayRevenue({
       setBills([]);
       setSummary(createEmptyRevenueSummary());
       setStylists([]);
+      setRetailSales([]);
       setStylistReconciliation(createCompleteStylistReconciliation());
       setLoadingRevenue(false);
       setLoadingStylists(false);
@@ -254,6 +257,7 @@ function TodayRevenue({
       if (!hrEnabled) {
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
           setLoadingStylists(false);
         }
@@ -276,12 +280,14 @@ function TodayRevenue({
 
         if (!cancelled) {
           setStylists(normalized.data);
+          setRetailSales(normalized.retailSales);
           setStylistReconciliation(normalized.reconciliation);
         }
       } catch (error) {
         console.error(`Failed to fetch ${hrLabelSingular.toLowerCase()} performance`, error);
         if (!cancelled) {
           setStylists([]);
+          setRetailSales([]);
           setStylistReconciliation(createCompleteStylistReconciliation());
         }
       } finally {
@@ -566,6 +572,7 @@ function TodayRevenue({
                 ))}
               </div>
             )}
+            <RetailSalesPerformance rows={retailSales} />
           </>
         )
       ) : null}

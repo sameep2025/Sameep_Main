@@ -7,6 +7,10 @@ const DummyVendor = require("../models/DummyVendor");
 const VendorMenuNode = require("../models/VendorMenuNode");
 const { requireVendorParamWriteAccess } = require("../utils/vendorWriteAuth");
 const {
+  refreshServiceMappingLifecycle,
+  setServiceMappingLifecycle,
+} = require("../services/inventoryServiceMappingService");
+const {
   applyOfferDateFields,
   isOfferCurrentlyValid,
   offerDateToYmd,
@@ -242,10 +246,21 @@ async function saveParsedMenuItems({
   const uploadBatchId = new mongoose.Types.ObjectId().toString();
 
   if (archiveExisting) {
+    const archivedServiceIds = await VendorMenuNode.find({
+      vendorId,
+      datasetStatus: "active",
+      isLeaf: true,
+    }).distinct("_id");
     await VendorMenuNode.updateMany(
       { vendorId, datasetStatus: "active" },
       { $set: { datasetStatus: "archived" } }
     );
+    await setServiceMappingLifecycle({
+      vendorId,
+      serviceSource: "vendor_menu_node",
+      serviceIds: archivedServiceIds,
+      state: "ARCHIVED",
+    });
   }
 
   const docs = [];
@@ -940,6 +955,11 @@ router.patch("/:vendorId/nodes/:nodeId", requireVendorParamWriteAccess(), async 
       node.pathNames = [...parentPathNames, node.name];
     }
     await node.save();
+    await refreshServiceMappingLifecycle({
+      vendorId: req.params.vendorId,
+      serviceSource: "vendor_menu_node",
+      serviceIds: [node._id],
+    });
 
     if (
       updates.name &&
@@ -1030,6 +1050,12 @@ router.delete("/:vendorId/nodes/:nodeId", requireVendorParamWriteAccess(), async
       })
       .map((candidate) => candidate._id);
 
+    await setServiceMappingLifecycle({
+      vendorId: req.params.vendorId,
+      serviceSource: "vendor_menu_node",
+      serviceIds: idsToDelete,
+      state: "DELETED",
+    });
     await VendorMenuNode.deleteMany({
       _id: { $in: idsToDelete },
       vendorId: req.params.vendorId,

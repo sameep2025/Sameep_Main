@@ -117,3 +117,41 @@ test("BillingSession accepts new allocation snapshots and historical single styl
   assert.equal(current.validateSync(), undefined);
   assert.equal(historical.validateSync(), undefined);
 });
+
+test("BillingSession preserves immutable retail split snapshots and legacy retail staff fields", () => {
+  const current = new BillingSession({
+    vendorId: VENDOR_ID,
+    inventoryConsumptionSnapshot: {
+      version: "INVENTORY_BILL_V1",
+      settingsStatus: "ACTIVE",
+      deductionApplied: true,
+      roundingPolicy: "WHOLE_BASE_UNITS",
+      retailLines: [{
+        lineIndex: 0,
+        productId: new mongoose.Types.ObjectId(),
+        productName: "Shampoo",
+        quantityPackages: 1,
+        packageSizeBaseUnits: 500,
+        baseUnit: "ml",
+        unitPricePaise: 10000,
+        totalPricePaise: 10000,
+        deductionQuantityBaseUnits: 500,
+        staffAllocations: [
+          { resourceId: STYLIST_A, resourceName: "A", allocationBps: 6000 },
+          { resourceId: STYLIST_B, resourceName: "B", allocationBps: 4000 },
+        ],
+      }],
+    },
+  });
+  const legacy = new BillingSession({
+    vendorId: VENDOR_ID,
+    cartItems: [{
+      name: "Legacy retail",
+      itemType: "PRODUCT",
+      retailStaffId: STYLIST_A,
+      retailStaffNameSnapshot: "A",
+    }],
+  });
+  assert.equal(current.validateSync(), undefined);
+  assert.equal(legacy.validateSync(), undefined);
+});
