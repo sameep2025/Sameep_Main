@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
-import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import StaffPerformanceList from "./StaffPerformanceList";
 import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary, { addPrepaidReporting } from "./PrepaidRevenueSummary";
@@ -508,15 +508,7 @@ export default function YearRevenue({
                 : `No reconciled ${hrLabelSingular.toLowerCase()} performance data is available for ${selectedMonthLabel}.`}
             </div>
           ) : (
-            <div className="revenue-panel-list">
-              {stylists.map((row, index) => (
-                <StaffPerformanceMetrics
-                  key={row._id || row.stylist || index}
-                  row={row}
-                  fallbackName={`${hrLabelSingular} ${index + 1}`}
-                />
-              ))}
-            </div>
+            <StaffPerformanceList rows={stylists} fallbackLabel={hrLabelSingular} />
           )}
           <RetailSalesPerformance rows={retailSales} />
         </div>

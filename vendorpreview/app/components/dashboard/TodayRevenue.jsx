@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
-import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import StaffPerformanceList from "./StaffPerformanceList";
 import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary from "./PrepaidRevenueSummary";
@@ -13,6 +13,10 @@ import {
 } from "./stylistReconciliation.mjs";
 import { getIstTodayRange } from "./revenueDateRanges.mjs";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
+import {
+  mergeMonthlyIncentivesIntoPeriodRows,
+  mergeUpcomingPlansIntoPerformanceRows,
+} from "./staffPerformancePresentation.mjs";
 import "./TodayRevenue.css";
 
 const currencyFmt = new Intl.NumberFormat("en-IN", {
@@ -266,10 +270,16 @@ function TodayRevenue({
 
       try {
         setLoadingStylists(true);
-        const res = await fetch(
-          `${API_BASE_URL}/api/vendor/dashboard/stylist-performance?vendorId=${encodeURIComponent(vendorId)}&range=today`,
-          { cache: "no-store", headers: getVendorAuthHeaders(vendorId) }
-        );
+        const headers = getVendorAuthHeaders(vendorId);
+        const performanceUrl = `${API_BASE_URL}/api/vendor/dashboard/stylist-performance?vendorId=${encodeURIComponent(vendorId)}`;
+        const [res, monthlyRes, resourcesRes] = await Promise.all([
+          fetch(`${performanceUrl}&range=today`, { cache: "no-store", headers }),
+          fetch(`${performanceUrl}&range=mtd`, { cache: "no-store", headers }).catch(() => null),
+          fetch(
+            `${API_BASE_URL}/api/vendor-resources?vendorId=${encodeURIComponent(vendorId)}`,
+            { cache: "no-store", headers }
+          ).catch(() => null),
+        ]);
 
         if (!res.ok) {
           throw new Error(`Failed to load ${hrLabelSingular.toLowerCase()} performance`);
@@ -277,9 +287,17 @@ function TodayRevenue({
 
         const json = await res.json();
         const normalized = normalizeStylistPerformanceResponse(json);
+        const monthly = monthlyRes?.ok
+          ? normalizeStylistPerformanceResponse(await monthlyRes.json())
+          : { data: [] };
+        const resources = resourcesRes?.ok ? await resourcesRes.json() : [];
+        const rowsWithMonthlyTargets = mergeMonthlyIncentivesIntoPeriodRows(
+          normalized.data,
+          monthly.data
+        );
 
         if (!cancelled) {
-          setStylists(normalized.data);
+          setStylists(mergeUpcomingPlansIntoPerformanceRows(rowsWithMonthlyTargets, resources));
           setRetailSales(normalized.retailSales);
           setStylistReconciliation(normalized.reconciliation);
         }
@@ -562,15 +580,10 @@ function TodayRevenue({
                   : `No reconciled ${hrLabelSingular.toLowerCase()} performance data is available for today.`}
               </div>
             ) : (
-              <div className="today-revenue-stylist-list">
-                {stylists.map((row, index) => (
-                  <StaffPerformanceMetrics
-                    key={row._id || row.stylist || index}
-                    row={row}
-                    fallbackName={`${hrLabelSingular} ${index + 1}`}
-                  />
-                ))}
-              </div>
+              <StaffPerformanceList
+                rows={stylists}
+                fallbackLabel={hrLabelSingular}
+              />
             )}
             <RetailSalesPerformance rows={retailSales} />
           </>

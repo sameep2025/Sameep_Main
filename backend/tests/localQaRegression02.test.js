@@ -12,6 +12,7 @@ const readRepo = (relativePath) => fs.readFileSync(path.join(repoRoot, relativeP
 
 const VendorLoyaltyRule = require("../models/VendorLoyaltyRule");
 const VendorResource = require("../models/VendorResource");
+const StaffIncentivePlan = require("../models/StaffIncentivePlan");
 const loyaltyController = require("../controllers/loyaltyController");
 const vendorResourceController = require("../controllers/vendorResourceController");
 
@@ -65,6 +66,8 @@ test("anonymous public resource reads expose active display fields but not staff
           name: "Stylist",
           role: "Hair Stylist",
           phone: "not-public",
+          monthlySalaryPaise: 5000000,
+          incentiveRateBps: 1000,
           status: "Active",
         }]).then(resolve, reject);
       },
@@ -83,13 +86,24 @@ test("anonymous public resource reads expose active display fields but not staff
   assert.equal(res.payload[0].name, "Stylist");
   assert.equal(res.payload[0].phone, undefined);
   assert.equal(res.payload[0].vendorId, undefined);
+  assert.equal(res.payload[0].monthlySalaryPaise, undefined);
+  assert.equal(res.payload[0].incentiveRateBps, undefined);
 });
 
 test("authenticated admin resource reads retain management fields", async (t) => {
   const originalFind = VendorResource.find;
+  const originalPlanFind = StaffIncentivePlan.find;
   let filter;
   let selected = false;
-  t.after(() => { VendorResource.find = originalFind; });
+  t.after(() => {
+    VendorResource.find = originalFind;
+    StaffIncentivePlan.find = originalPlanFind;
+  });
+
+  StaffIncentivePlan.find = () => ({
+    sort() { return this; },
+    async lean() { return []; },
+  });
 
   VendorResource.find = (query) => {
     filter = query;
@@ -122,6 +136,8 @@ test("authenticated admin resource reads retain management fields", async (t) =>
   assert.equal(selected, false);
   assert.equal(res.payload[0].phone, "management-only");
   assert.equal(res.payload[0].status, "Inactive");
+  assert.equal(res.payload[0].incentivePlan, null);
+  assert.equal(res.payload[0].upcomingIncentivePlan, null);
 });
 
 test("legacy admin checkbox remains removed and secure handoff flow remains wired", () => {

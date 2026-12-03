@@ -26,6 +26,10 @@ const {
   getIstRollingMonthWindow,
   isIstCalendarBoundary,
 } = require("../services/revenueReportingTimezone");
+const {
+  enrichStylistPerformance,
+  resolveMonthlyIncentiveMonth,
+} = require("../services/staffIncentiveService");
 const mongoose = require("mongoose");
 
 const NO_STYLIST_SELECTED_ID = "NO_STYLIST_SELECTED";
@@ -1465,10 +1469,23 @@ exports.getStylistPerformance = async (req, res) => {
       }))
       .sort((left, right) => right.netRevenue - left.netRevenue);
 
+    const reconciliation = buildStylistReconciliation(reconciliationIssues);
+    const incentiveMonth = resolveMonthlyIncentiveMonth({ range, from, to });
+    const performanceRows = incentiveMonth
+      ? await enrichStylistPerformance({
+          vendorId,
+          serviceRows: result,
+          retailRows: retailSales,
+          reconciliation,
+          monthKey: incentiveMonth,
+        })
+      : result;
+
     res.json({
-      data: result,
+      data: performanceRows,
       retailSales,
-      reconciliation: buildStylistReconciliation(reconciliationIssues),
+      reconciliation,
+      incentiveMonth,
     });
   } catch (err) {
     console.error("Stylist analytics error:", err);

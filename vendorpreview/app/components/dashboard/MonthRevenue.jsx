@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import RevenueSnapshot from "./RevenueSnapshot";
-import StaffPerformanceMetrics from "./StaffPerformanceMetrics";
+import StaffPerformanceList from "./StaffPerformanceList";
 import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary from "./PrepaidRevenueSummary";
@@ -15,6 +15,7 @@ import { getIstMonthToDateRange } from "./revenueDateRanges.mjs";
 import { calculateRevenueAverages, getMonthKey } from "./revenueAnalytics.mjs";
 import RevenuePeriodAnalytics from "./RevenuePeriodAnalytics";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
+import { mergeUpcomingPlansIntoPerformanceRows } from "./staffPerformancePresentation.mjs";
 import "./RevenuePanels.css";
 
 const currencyFmt = new Intl.NumberFormat("en-IN", {
@@ -160,10 +161,17 @@ export default function MonthRevenue({
 
       try {
         setLoadingStylists(true);
-        const res = await fetch(
-          `${API_BASE_URL}/api/vendor/dashboard/stylist-performance?vendorId=${encodeURIComponent(vendorId)}&range=mtd`,
-          { cache: "no-store", headers: getVendorAuthHeaders(vendorId) }
-        );
+        const headers = getVendorAuthHeaders(vendorId);
+        const [res, resourcesRes] = await Promise.all([
+          fetch(
+            `${API_BASE_URL}/api/vendor/dashboard/stylist-performance?vendorId=${encodeURIComponent(vendorId)}&range=mtd`,
+            { cache: "no-store", headers }
+          ),
+          fetch(
+            `${API_BASE_URL}/api/vendor-resources?vendorId=${encodeURIComponent(vendorId)}`,
+            { cache: "no-store", headers }
+          ).catch(() => null),
+        ]);
 
         if (!res.ok) {
           throw new Error(`Failed to load ${hrLabelSingular.toLowerCase()} performance`);
@@ -171,9 +179,10 @@ export default function MonthRevenue({
 
         const json = await res.json();
         const normalized = normalizeStylistPerformanceResponse(json);
+        const resources = resourcesRes?.ok ? await resourcesRes.json() : [];
 
         if (!cancelled) {
-          setStylists(normalized.data);
+          setStylists(mergeUpcomingPlansIntoPerformanceRows(normalized.data, resources));
           setRetailSales(normalized.retailSales);
           setStylistReconciliation(normalized.reconciliation);
         }
@@ -344,15 +353,7 @@ export default function MonthRevenue({
                 : `No reconciled ${hrLabelSingular.toLowerCase()} performance data is available for this month.`}
             </div>
           ) : (
-            <div className="revenue-panel-list">
-              {stylists.map((row, index) => (
-                <StaffPerformanceMetrics
-                  key={row._id || row.stylist || index}
-                  row={row}
-                  fallbackName={`${hrLabelSingular} ${index + 1}`}
-                />
-              ))}
-            </div>
+            <StaffPerformanceList rows={stylists} fallbackLabel={hrLabelSingular} />
           )}
           <RetailSalesPerformance rows={retailSales} />
         </div>

@@ -5,6 +5,9 @@ const mongoose = require("mongoose");
 const BillingSession = require("../models/BillingSession");
 const CustomerMembership = require("../models/CustomerMembership");
 const Transaction = require("../models/Transaction");
+const VendorResource = require("../models/VendorResource");
+const StaffIncentivePlan = require("../models/StaffIncentivePlan");
+const StaffSalesEligibilityPlan = require("../models/StaffSalesEligibilityPlan");
 const vendorDashboardController = require("../controllers/vendorDashboardController");
 
 const VENDOR_ID = "692403a24d4d3a1b6a7f0ae5";
@@ -43,6 +46,9 @@ async function runStylistReport({ bills, transactions = [], memberships = [], da
     billingFind: BillingSession.find,
     transactionFind: Transaction.find,
     membershipFind: CustomerMembership.find,
+    resourceFind: VendorResource.find,
+    planFind: StaffIncentivePlan.find,
+    eligibilityFind: StaffSalesEligibilityPlan.find,
   };
   BillingSession.find = () => ({
     select() { return this; },
@@ -53,6 +59,9 @@ async function runStylistReport({ bills, transactions = [], memberships = [], da
   });
   Transaction.find = () => ({ lean: async () => transactions });
   CustomerMembership.find = () => ({ lean: async () => memberships });
+  VendorResource.find = () => ({ select() { return this; }, async lean() { return []; } });
+  StaffIncentivePlan.find = () => ({ sort() { return this; }, async lean() { return []; } });
+  StaffSalesEligibilityPlan.find = () => ({ sort() { return this; }, async lean() { return []; } });
 
   const res = {
     statusCode: 200,
@@ -69,6 +78,9 @@ async function runStylistReport({ bills, transactions = [], memberships = [], da
     BillingSession.find = originals.billingFind;
     Transaction.find = originals.transactionFind;
     CustomerMembership.find = originals.membershipFind;
+    VendorResource.find = originals.resourceFind;
+    StaffIncentivePlan.find = originals.planFind;
+    StaffSalesEligibilityPlan.find = originals.eligibilityFind;
   }
   return res;
 }

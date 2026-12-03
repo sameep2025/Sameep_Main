@@ -1,7 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useVendor } from "../../context/VendorContext";
 import { getVendorToken } from "../../utils/vendorAuth";
+import {
+  formatIncentiveEffectiveMonth,
+  getStaffIncentiveCardDisplay,
+} from "./staffIncentiveDisplay.mjs";
 import "./MyStylists.css";
 
 const API_BASE_URL =
@@ -12,7 +16,28 @@ const EMPTY_FORM = {
   name: "",
   phone: "",
   role: "",
+  monthlySalary: "",
+  monthlySalesTarget: "",
+  incentivePercentage: "",
 };
+
+const DEFAULT_ELIGIBILITY = {
+  includeServiceSales: true,
+  includeRetailProductSales: false,
+};
+
+function planToForm(stylist) {
+  const plan = stylist?.incentivePlan || stylist?.upcomingIncentivePlan;
+  return {
+    monthlySalary: plan ? String(plan.monthlySalary ?? "") : "",
+    monthlySalesTarget: plan ? String(plan.monthlySalesTarget ?? "") : "",
+    incentivePercentage: plan ? String(plan.incentivePercentage ?? "") : "",
+  };
+}
+
+function formatAmount(value) {
+  return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
 
 export default function MyStylists({
   vendorId,
@@ -26,9 +51,13 @@ export default function MyStylists({
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [editingStylist, setEditingStylist] = useState(null);
+  const [effectiveMonth, setEffectiveMonth] = useState("");
+  const [eligibility, setEligibility] = useState(DEFAULT_ELIGIBILITY);
+  const [scheduledEligibility, setScheduledEligibility] = useState(null);
+  const [savingEligibility, setSavingEligibility] = useState(false);
   const { setVendorInfo } = useVendor();
 
-  const loadStylists = async () => {
+  const loadStylists = useCallback(async () => {
     if (!vendorId) {
       setStylists([]);
       setLoading(false);
@@ -60,6 +89,7 @@ export default function MyStylists({
 
       const data = await response.json();
       const nextStylists = Array.isArray(data) ? data : [];
+      setEffectiveMonth(nextStylists[0]?.effectiveMonth || "");
       setStylists(nextStylists);
       setVendorInfo((prev) => (prev ? { ...prev, resources: nextStylists } : prev));
     } catch (error) {
@@ -68,11 +98,37 @@ export default function MyStylists({
     } finally {
       setLoading(false);
     }
-  };
+  }, [vendorId, resourceLabelPlural, setVendorInfo]);
+
+  const loadEligibility = useCallback(async () => {
+    if (!vendorId) return;
+    try {
+      const token = getVendorToken(vendorId) || localStorage.getItem("authToken") || localStorage.getItem("token") || "";
+      const response = await fetch(
+        `${API_BASE_URL}/api/vendor-resources/incentive-settings?vendorId=${encodeURIComponent(vendorId)}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      if (!response.ok) throw new Error("Failed to load eligible sales settings");
+      const data = await response.json();
+      const selected = data?.current?.configured
+        ? data.current
+        : data?.upcoming || data?.current || DEFAULT_ELIGIBILITY;
+      setEligibility({
+        includeServiceSales: selected.includeServiceSales !== false,
+        includeRetailProductSales: selected.includeRetailProductSales === true,
+      });
+      setScheduledEligibility(data?.upcoming || null);
+      setEffectiveMonth(data?.effectiveMonth || "");
+    } catch (error) {
+      console.error("Failed to load eligible sales settings", error);
+      setEligibility(DEFAULT_ELIGIBILITY);
+    }
+  }, [vendorId]);
 
   useEffect(() => {
     loadStylists();
-  }, [vendorId]);
+    loadEligibility();
+  }, [loadEligibility, loadStylists]);
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({
@@ -93,6 +149,7 @@ export default function MyStylists({
       name: stylist?.name || "",
       phone: stylist?.phone || "",
       role: stylist?.role || "",
+      ...planToForm(stylist),
     });
     setShowModal(true);
   };
@@ -140,9 +197,39 @@ export default function MyStylists({
       );
 
       if (!response.ok) {
-        throw new Error(
-          `Failed to ${isEditing ? "update" : "create"} ${resourceLabelSingular.toLowerCase()}`
+        const errorBody = await response.json().catch(() => ({}));
+        throw new Error(errorBody.message || `Failed to ${isEditing ? "update" : "create"} ${resourceLabelSingular.toLowerCase()}`);
+      }
+
+      const savedResource = await response.json();
+      const resourceId = editingStylist?._id || savedResource?._id;
+      const planValues = [
+        formData.monthlySalary,
+        formData.monthlySalesTarget,
+        formData.incentivePercentage,
+      ];
+      const hasPlanValues = planValues.some((value) => String(value).trim() !== "");
+      const hasExistingPlan = Boolean(editingStylist?.incentivePlan || editingStylist?.upcomingIncentivePlan);
+      if ((hasPlanValues || hasExistingPlan) && resourceId && effectiveMonth) {
+        const planResponse = await fetch(
+          `${API_BASE_URL}/api/vendor-resources/${resourceId}/incentive-plans/${effectiveMonth}`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+              monthlySalary: formData.monthlySalary || 0,
+              monthlySalesTarget: formData.monthlySalesTarget || 0,
+              incentivePercentage: formData.incentivePercentage || 0,
+            }),
+          }
         );
+        if (!planResponse.ok) {
+          const errorBody = await planResponse.json().catch(() => ({}));
+          throw new Error(errorBody.message || "Staff details were saved, but incentive settings could not be saved");
+        }
       }
 
       setFormData(EMPTY_FORM);
@@ -154,6 +241,33 @@ export default function MyStylists({
       alert(error.message || `Failed to save ${resourceLabelSingular.toLowerCase()}`);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const saveEligibility = async () => {
+    if (!vendorId || !effectiveMonth) return;
+    try {
+      setSavingEligibility(true);
+      const token = getVendorToken(vendorId) || localStorage.getItem("authToken") || localStorage.getItem("token") || "";
+      const response = await fetch(`${API_BASE_URL}/api/vendor-resources/incentive-settings`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ vendorId, effectiveMonth, ...eligibility }),
+      });
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}));
+        throw new Error(errorBody.message || "Failed to save eligible sales settings");
+      }
+      await loadEligibility();
+      alert(`Eligible sales settings saved for ${effectiveMonth}`);
+    } catch (error) {
+      console.error("Failed to save eligible sales settings", error);
+      alert(error.message || "Failed to save eligible sales settings");
+    } finally {
+      setSavingEligibility(false);
     }
   };
 
@@ -221,14 +335,48 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
         </button>
       </div>
 
+      <section className="stylist-incentive-settings">
+        <div>
+          <h3>Incentive Eligible Sales</h3>
+          <p>Effective from this month ({effectiveMonth || "current month"}). Previous months remain unchanged.</p>
+          {scheduledEligibility ? (
+            <p className="stylist-scheduled-setting">
+              A future configuration remains scheduled for {formatIncentiveEffectiveMonth(scheduledEligibility.effectiveMonth)}.
+            </p>
+          ) : null}
+        </div>
+        <label>
+          <input
+            type="checkbox"
+            checked={eligibility.includeServiceSales}
+            onChange={(event) => setEligibility((current) => ({ ...current, includeServiceSales: event.target.checked }))}
+          />
+          Include Service Sales
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={eligibility.includeRetailProductSales}
+            onChange={(event) => setEligibility((current) => ({ ...current, includeRetailProductSales: event.target.checked }))}
+          />
+          Include Retail Product Sales
+        </label>
+        <button type="button" onClick={saveEligibility} disabled={savingEligibility || !effectiveMonth}>
+          {savingEligibility ? "Saving..." : "Save for This Month"}
+        </button>
+      </section>
+
       {loading ? (
         <div className="stylists-state">{`Loading ${resourceLabelPlural.toLowerCase()}...`}</div>
       ) : stylists.length === 0 ? (
         <div className="stylists-state">{`No ${resourceLabelPlural.toLowerCase()} found.`}</div>
       ) : (
         <div className="stylists-grid">
-          {stylists.map((stylist) => (
-            <div
+          {stylists.map((stylist) => {
+            const incentiveDisplay = getStaffIncentiveCardDisplay(stylist);
+            const cardPlan = incentiveDisplay.primaryPlan;
+            return (
+              <div
               key={stylist._id || `${stylist.name}-${stylist.phone}`}
               className="stylist-card"
             >
@@ -253,6 +401,29 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                 <span>Role</span>
                 <strong>{stylist.role || "-"}</strong>
               </p>
+              <p className="stylist-meta">
+                <span>Monthly Salary</span>
+                <strong>{cardPlan ? `₹${formatAmount(cardPlan.monthlySalary)}` : "Not configured"}</strong>
+              </p>
+              <p className="stylist-meta">
+                <span>Monthly Target</span>
+                <strong>{cardPlan ? `₹${formatAmount(cardPlan.monthlySalesTarget)}` : "Not configured"}</strong>
+              </p>
+              <p className="stylist-meta">
+                <span>Incentive</span>
+                <strong>{cardPlan ? `${formatAmount(cardPlan.incentivePercentage)}%` : "-"}</strong>
+              </p>
+              {incentiveDisplay.primaryEffectiveLabel ? (
+                <p className="stylist-upcoming-plan">{incentiveDisplay.primaryEffectiveLabel}</p>
+              ) : null}
+              {incentiveDisplay.upcomingChange ? (
+                <div className="stylist-upcoming-change">
+                  <strong>{incentiveDisplay.upcomingChange.effectiveLabel}</strong>
+                  <span>Salary ₹{formatAmount(incentiveDisplay.upcomingChange.plan.monthlySalary)}</span>
+                  <span>Target ₹{formatAmount(incentiveDisplay.upcomingChange.plan.monthlySalesTarget)}</span>
+                  <span>Incentive {formatAmount(incentiveDisplay.upcomingChange.plan.incentivePercentage)}%</span>
+                </div>
+              ) : null}
               <div className="stylist-status-row">
                 <span className="stylist-status-label">Status</span>
                 <label className="stylist-switch">
@@ -278,8 +449,9 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                   Edit
                 </button>
               </div>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -321,6 +493,46 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                   placeholder="Enter role"
                 />
               </label>
+
+              <div className="stylist-incentive-fields">
+                <p>Optional incentive settings · effective from this month ({effectiveMonth || "current month"})</p>
+                <label className="stylist-field">
+                  <span>Monthly Salary (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1000000000"
+                    step="0.01"
+                    value={formData.monthlySalary}
+                    onChange={(event) => handleChange("monthlySalary", event.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+                <label className="stylist-field">
+                  <span>Monthly Sales Target (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1000000000"
+                    step="0.01"
+                    value={formData.monthlySalesTarget}
+                    onChange={(event) => handleChange("monthlySalesTarget", event.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+                <label className="stylist-field">
+                  <span>Incentive Percentage (%)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={formData.incentivePercentage}
+                    onChange={(event) => handleChange("incentivePercentage", event.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+              </div>
 
               <div className="stylist-form-actions">
                 <button
