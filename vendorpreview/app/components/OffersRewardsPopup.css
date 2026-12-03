@@ -154,6 +154,7 @@
 
 .offers-rewards-popup__header span,
 .offers-rewards-popup__offers-heading h3,
+.offers-rewards-popup__memberships-heading h3,
 .offers-rewards-popup__rewards span {
   color: var(--orp-accent);
   font-size: 12px;
@@ -307,6 +308,118 @@
   margin-top: auto;
   color: var(--orp-accent-strong);
   font-size: 17px;
+}
+
+.offers-rewards-popup__membership-section {
+  margin-top: 18px;
+}
+
+.offers-rewards-popup__memberships-heading > span {
+  display: none;
+}
+
+.offers-rewards-popup__membership-arrows {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.offers-rewards-popup__membership-arrows button {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--orp-border);
+  border-radius: 999px;
+  background: var(--orp-card);
+  color: var(--orp-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 23px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.offers-rewards-popup__membership-arrows button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.offers-rewards-popup__membership-arrows button:focus-visible,
+.offers-rewards-popup__memberships:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--orp-accent) 34%, transparent);
+  outline-offset: 2px;
+}
+
+.offers-rewards-popup__memberships {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(245px, 300px);
+  gap: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  padding-bottom: 6px;
+}
+
+.offers-rewards-popup__membership-card {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  scroll-snap-align: start;
+  border: 1px solid var(--orp-border);
+  border-radius: 18px;
+  background: var(--orp-card-tint);
+  padding: 15px;
+}
+
+.offers-rewards-popup__membership-type {
+  justify-self: start;
+  border-radius: 999px;
+  background: var(--orp-accent-soft);
+  color: var(--orp-accent-strong);
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.offers-rewards-popup__membership-card h4 {
+  margin: 0;
+  color: var(--orp-text);
+  font-size: 18px;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.offers-rewards-popup__membership-card > strong {
+  color: var(--orp-accent-strong);
+  font-size: 19px;
+}
+
+.offers-rewards-popup__membership-card ul {
+  display: grid;
+  gap: 4px;
+  margin: 1px 0 0;
+  padding-left: 18px;
+  color: var(--orp-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.offers-rewards-popup__membership-card p {
+  margin: auto 0 0;
+  border-top: 1px solid var(--orp-border);
+  color: var(--orp-muted);
+  padding-top: 7px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.offers-rewards-popup__membership-swipe-hint {
+  display: none;
 }
 
 .offers-rewards-popup__rewards {
@@ -519,6 +632,62 @@
 
   .offers-rewards-popup__offers-heading span {
     display: inline-flex;
+  }
+
+  .offers-rewards-popup__memberships-heading > span {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  .offers-rewards-popup__membership-arrows {
+    display: none;
+  }
+
+  .offers-rewards-popup__memberships {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0 14% 2px 0;
+  }
+
+  .offers-rewards-popup__memberships::-webkit-scrollbar {
+    display: none;
+  }
+
+  .offers-rewards-popup__membership-card {
+    flex: 0 0 84%;
+    width: 84%;
+    max-width: 84%;
+    scroll-snap-stop: always;
+    border-radius: 16px;
+    padding: 13px;
+  }
+
+  .offers-rewards-popup__memberships--single {
+    padding-right: 0;
+  }
+
+  .offers-rewards-popup__memberships--single .offers-rewards-popup__membership-card {
+    flex-basis: 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .offers-rewards-popup__membership-card h4 {
+    font-size: 17px;
+  }
+
+  .offers-rewards-popup__membership-swipe-hint {
+    display: block;
+    margin: -2px 0 0;
+    color: var(--orp-muted);
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
   }
 
   .offers-rewards-popup__offers {

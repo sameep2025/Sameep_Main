@@ -86,14 +86,17 @@ export default function OffersRewardsPopup({
   const [reduceMotion, setReduceMotion] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
   const [activeOfferIndex, setActiveOfferIndex] = useState(0);
+  const [activeMembershipIndex, setActiveMembershipIndex] = useState(0);
   const closeButtonRef = useRef(null);
   const offersTrackRef = useRef(null);
+  const membershipsTrackRef = useRef(null);
   const previousFocusRef = useRef(null);
   const closedForVisitRef = useRef(false);
   const autoOpenedVendorRef = useRef("");
 
   const hasHighlights = Boolean(highlights?.hasHighlights);
   const offers = Array.isArray(highlights?.offers) ? highlights.offers : [];
+  const membershipPlans = Array.isArray(highlights?.membershipPlans) ? highlights.membershipPlans : [];
   const rewards = highlights?.rewards || {};
   const issuedPoints = Number(rewards.totalIssuedPoints || 0) || 0;
   const displayBusinessName = businessName || highlights?.vendor?.businessName || "YNOT Business";
@@ -119,6 +122,7 @@ export default function OffersRewardsPopup({
     setOpen(false);
     setHighlights(null);
     setActiveOfferIndex(0);
+    setActiveMembershipIndex(0);
   }, [vendorId]);
 
   useEffect(() => {
@@ -127,6 +131,13 @@ export default function OffersRewardsPopup({
       offersTrackRef.current.scrollLeft = 0;
     }
   }, [offers.length]);
+
+  useEffect(() => {
+    setActiveMembershipIndex(0);
+    if (membershipsTrackRef.current) {
+      membershipsTrackRef.current.scrollLeft = 0;
+    }
+  }, [membershipPlans.length]);
 
   useEffect(() => {
     if (!vendorId || !enabled || typeof window === "undefined") return;
@@ -274,6 +285,48 @@ export default function OffersRewardsPopup({
     }
   };
 
+  const scrollToMembershipPlan = (index) => {
+    const track = membershipsTrackRef.current;
+    if (!track || membershipPlans.length === 0) return;
+
+    const nextIndex = Math.min(Math.max(index, 0), membershipPlans.length - 1);
+    const target = track.children[nextIndex];
+    target?.scrollIntoView?.({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "nearest",
+      inline: "start",
+    });
+    setActiveMembershipIndex(nextIndex);
+  };
+
+  const handleMembershipsScroll = () => {
+    const track = membershipsTrackRef.current;
+    if (!track || membershipPlans.length <= 1) return;
+
+    const trackLeft = track.getBoundingClientRect().left;
+    let nearestIndex = 0;
+    let nearestDistance = Infinity;
+    Array.from(track.children).forEach((child, index) => {
+      const distance = Math.abs(child.getBoundingClientRect().left - trackLeft);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    });
+    setActiveMembershipIndex(nearestIndex);
+  };
+
+  const handleMembershipsKeyDown = (event) => {
+    if (membershipPlans.length <= 1) return;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      scrollToMembershipPlan(activeMembershipIndex + 1);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      scrollToMembershipPlan(activeMembershipIndex - 1);
+    }
+  };
+
   const themeClass = useMemo(() => {
     const normalized = normalizeText(templateKey).toLowerCase();
     return normalized ? `offers-rewards-popup--${normalized.replace(/[^a-z0-9_-]/g, "")}` : "";
@@ -409,6 +462,62 @@ export default function OffersRewardsPopup({
                   <p>By {displayBusinessName}</p>
                   <em>1 Reward Point = ₹1</em>
                 </div>
+              </div>
+            ) : null}
+
+            {membershipPlans.length > 0 ? (
+              <div className="offers-rewards-popup__section offers-rewards-popup__membership-section">
+                <div className="offers-rewards-popup__offers-heading offers-rewards-popup__memberships-heading">
+                  <h3>Membership Plans</h3>
+                  <span>{activeMembershipIndex + 1} of {membershipPlans.length} Plans</span>
+                  {membershipPlans.length > 1 ? (
+                    <div className="offers-rewards-popup__membership-arrows" aria-label="Membership plan navigation">
+                      <button
+                        type="button"
+                        onClick={() => scrollToMembershipPlan(activeMembershipIndex - 1)}
+                        disabled={activeMembershipIndex === 0}
+                        aria-label="Show previous membership plan"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollToMembershipPlan(activeMembershipIndex + 1)}
+                        disabled={activeMembershipIndex === membershipPlans.length - 1}
+                        aria-label="Show next membership plan"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                <div
+                  ref={membershipsTrackRef}
+                  className={`offers-rewards-popup__memberships${
+                    membershipPlans.length === 1 ? " offers-rewards-popup__memberships--single" : ""
+                  }`}
+                  aria-label="Available membership plans"
+                  tabIndex={membershipPlans.length > 1 ? 0 : undefined}
+                  onScroll={handleMembershipsScroll}
+                  onKeyDown={handleMembershipsKeyDown}
+                >
+                  {membershipPlans.map((plan) => (
+                    <article key={plan.id} className="offers-rewards-popup__membership-card">
+                      <span className="offers-rewards-popup__membership-type">{plan.typeLabel}</span>
+                      <h4>{plan.name}</h4>
+                      <strong>{formatCurrency(plan.sellingPrice)}</strong>
+                      <ul>
+                        {(Array.isArray(plan.benefits) ? plan.benefits : []).map((benefit) => (
+                          <li key={`${plan.id}-${benefit}`}>{benefit}</li>
+                        ))}
+                      </ul>
+                      <p>Valid for {plan.validity}</p>
+                    </article>
+                  ))}
+                </div>
+                {membershipPlans.length > 1 ? (
+                  <p className="offers-rewards-popup__membership-swipe-hint">Swipe to see more plans</p>
+                ) : null}
               </div>
             ) : null}
 

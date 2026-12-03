@@ -1,15 +1,29 @@
 const mongoose = require("mongoose");
 const DummyVendor = require("../models/DummyVendor");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
+const MembershipPlan = require("../models/MembershipPlan");
 const VendorCustomPackage = require("../models/VendorCustomPackage");
 const VendorLoyaltyRule = require("../models/VendorLoyaltyRule");
 const VendorMenuNode = require("../models/VendorMenuNode");
 const VendorPriceNode = require("../models/VendorPriceNode");
+const { isPrepaidMembershipWalletEnabled } = require("../services/prepaidMembershipCapability");
 const { isOfferCurrentlyValid } = require("../utils/offerValidity");
 
 const HIGHLIGHTS_CACHE_TTL_MS = 60 * 1000;
 const MAX_OFFERS = 12;
 const highlightsCache = new Map();
+const PUBLIC_PLAN_TYPES = ["DISCOUNT", "PREPAID_VALUE", "PREPAID_SESSIONS"];
+const PLAN_TYPE_LABELS = {
+  DISCOUNT: "Discount Membership",
+  PREPAID_VALUE: "Prepaid Wallet",
+  PREPAID_SESSIONS: "Prepaid Package",
+};
+const VALIDITY_LABELS = {
+  MONTHLY: "1 month",
+  QUARTERLY: "3 months",
+  HALF_YEARLY: "6 months",
+  ANNUAL: "1 year",
+};
 
 function isValidObjectId(value) {
   return mongoose.Types.ObjectId.isValid(String(value || ""));
@@ -17,6 +31,70 @@ function isValidObjectId(value) {
 
 function normalizeText(value) {
   return String(value || "").trim();
+}
+
+function formatCurrency(value) {
+  const amount = Number(value || 0);
+  return `₹${amount.toLocaleString("en-IN", {
+    maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  })}`;
+}
+
+function buildPublicMembershipBenefits(plan) {
+  if (plan.planType === "DISCOUNT") {
+    const benefits = [`${Number(plan.discountPercentage || 0)}% discount on eligible services`];
+    if (Number(plan.minimumBillAmount || 0) > 0) {
+      benefits.push(`Valid on bills of ${formatCurrency(plan.minimumBillAmount)} or more`);
+    }
+    return benefits;
+  }
+
+  if (plan.planType === "PREPAID_VALUE") {
+    const prepaidValue = Number(plan.prepaidValueConfig?.prepaidValue || 0);
+    const bonusValue = Number(plan.prepaidValueConfig?.bonusValue || 0);
+    const benefits = [`Pay ${formatCurrency(plan.sellingPrice)} and use ${formatCurrency(prepaidValue)}`];
+    if (bonusValue > 0) benefits.push(`Includes ${formatCurrency(bonusValue)} bonus value`);
+    return benefits;
+  }
+
+  const paidQuantity = Number(plan.prepaidSessionsConfig?.paidQuantity || 0);
+  const creditedQuantity = Number(plan.prepaidSessionsConfig?.creditedQuantity || 0);
+  const bonusQuantity = Math.max(creditedQuantity - paidQuantity, 0);
+  const benefits = [`Pay for ${paidQuantity} session${paidQuantity === 1 ? "" : "s"} and receive ${creditedQuantity}`];
+  if (bonusQuantity > 0) {
+    benefits.push(`${bonusQuantity} bonus session${bonusQuantity === 1 ? "" : "s"} included`);
+  }
+  return benefits;
+}
+
+function serializePublicMembershipPlan(plan) {
+  return {
+    id: String(plan._id),
+    planType: plan.planType,
+    typeLabel: PLAN_TYPE_LABELS[plan.planType],
+    name: normalizeText(plan.name),
+    sellingPrice: Number(plan.sellingPrice || 0),
+    validity: VALIDITY_LABELS[plan.duration] || normalizeText(plan.duration),
+    benefits: buildPublicMembershipBenefits(plan),
+  };
+}
+
+async function loadPublicMembershipPlans(vendorObjectId) {
+  const allowedTypes = isPrepaidMembershipWalletEnabled()
+    ? PUBLIC_PLAN_TYPES
+    : ["DISCOUNT"];
+  const plans = await MembershipPlan.find({
+    vendorId: vendorObjectId,
+    status: "ACTIVE",
+    planType: { $in: allowedTypes },
+  })
+    .select(
+      "_id planType name sellingPrice duration discountPercentage minimumBillAmount prepaidValueConfig prepaidSessionsConfig"
+    )
+    .sort({ updatedAt: -1, _id: 1 })
+    .lean();
+
+  return plans.map(serializePublicMembershipPlan);
 }
 
 function isOfferLabel(value) {
@@ -227,9 +305,10 @@ exports.getPublicVendorHighlights = async (req, res) => {
       return res.status(404).json({ success: false, message: "Vendor not found" });
     }
 
-    const [offers, rewards] = await Promise.all([
+    const [offers, rewards, membershipPlans] = await Promise.all([
       loadOffers(vendorObjectId),
       loadRewardHighlights(vendorObjectId),
+      loadPublicMembershipPlans(vendorObjectId),
     ]);
 
     const payload = {
@@ -243,7 +322,8 @@ exports.getPublicVendorHighlights = async (req, res) => {
         },
         offers,
         rewards,
-        hasHighlights: offers.length > 0 || rewards.programEnabled,
+        membershipPlans,
+        hasHighlights: offers.length > 0 || rewards.programEnabled || membershipPlans.length > 0,
       },
     };
 
