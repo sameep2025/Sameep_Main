@@ -27,6 +27,8 @@ import WhatsappBusinessDashboard from "../components/dashboard/WhatsappBusinessD
 import WhatsappMarketingDashboard from "../components/dashboard/WhatsappMarketingDashboard";
 import MembershipPlansDashboard from "../components/dashboard/MembershipPlansDashboard";
 import InventoryDashboard from "../components/dashboard/InventoryDashboard";
+import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
+import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
 import GstReports from "../components/dashboard/GstReports";
 import AppointmentCalendar, { TodayAppointmentsWidget } from "../components/dashboard/AppointmentCalendar";
 import { useSearchParams } from "next/navigation";
@@ -8315,6 +8317,13 @@ function ExploreContent({ onReady, onOpenServices }) {
                     setViewMode("revenue-dashboard");
                   },
                 },
+                {
+                  title: "Expenses",
+                  description: "Record everyday spending and review monthly expense totals.",
+                  onClick: () => {
+                    setViewMode("expense-management-dashboard");
+                  },
+                },
                 ...(hrEnabled
                   ? [{
                       title: hrDashboardTitle,
@@ -8621,6 +8630,13 @@ function ExploreContent({ onReady, onOpenServices }) {
                   mobileDescription: "Billing history",
                   key: "customer",
                 },
+                {
+                  title: "Profit & Loss",
+                  description: "Review estimated monthly revenue, costs, and profit.",
+                  mobileTitle: "Profit & Loss",
+                  mobileDescription: "Monthly position",
+                  key: "profit-loss",
+                },
               ].map((card) => (
                 <div
                   key={card.title}
@@ -8687,6 +8703,10 @@ function ExploreContent({ onReady, onOpenServices }) {
 
                 {activeRevenueTab === "customer" && (
                   <CustomerSearch vendorId={vendorId} initialCustomer={selectedRevenueCustomer} />
+                )}
+
+                {activeRevenueTab === "profit-loss" && (
+                  <ProfitLossDashboard vendorId={vendorId} />
                 )}
               </div>
             )}
@@ -8756,6 +8776,15 @@ function ExploreContent({ onReady, onOpenServices }) {
             {renderDashboardHeader("Inventory Management", () => setViewMode("new-dashboard"))}
 
             <InventoryDashboard vendorId={vendorId} />
+          </div>
+        </div>
+      )}
+      {viewMode === "expense-management-dashboard" && (
+        <div className="new-dashboard-overlay">
+          <div className="new-dashboard-shell">
+            {renderDashboardHeader("Expense Management", () => setViewMode("new-dashboard"))}
+
+            <ExpenseManagementDashboard vendorId={vendorId} />
           </div>
         </div>
       )}

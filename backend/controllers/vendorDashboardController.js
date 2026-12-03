@@ -1506,4 +1506,5 @@ exports._private = {
   resolveExclusiveEnd,
   resolveReportingRange,
   resolveStylistReportingRange,
+  expandRetailRevenueLine,
 };
