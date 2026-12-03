@@ -10,9 +10,13 @@ import {
   formatInventoryDateInput,
   getInventoryActivityDateLimits,
   getInventoryQuantityLabel,
+  getInventoryReportRowKey,
   getMappingConsumptionError,
+  getServiceProductBreakdown,
+  getServiceProductRowKey,
   getSimilarProductWarning,
   getStockPresentation,
+  isInventoryReportCurrent,
   isPositiveWholeNumber,
 } from "../app/components/dashboard/inventoryUi.mjs";
 import {
@@ -417,15 +421,91 @@ test("history is read-only and inventory panels adapt to narrow mobile widths", 
   assert.match(css, /@media \(max-width: 380px\)/);
 });
 
-test("inventory reports expose current and low stock with matching CSV filters", () => {
-  assert.match(dashboard, /<InventoryReports vendorId=\{vendorId\} categories=\{categories\}/);
+test("inventory reports expose stock and product consumption with matching CSV filters", () => {
+  assert.match(dashboard, /<InventoryReports vendorId=\{vendorId\} categories=\{categories\} products=\{productOptions\}/);
   assert.match(reports, /Current Stock/);
   assert.match(reports, /Low \/ Negative Stock/);
+  assert.match(reports, /Product Consumption/);
+  assert.match(reports, /Service-wise Consumption/);
+  assert.match(reports, /Retail Product Sales/);
+  assert.match(reports, /Today/);
+  assert.match(reports, /This Month/);
+  assert.match(reports, /Last Month/);
+  assert.match(reports, /Custom Date Range/);
+  assert.match(reports, /recordedConsumptionCostPaise === null \? "Unknown"/);
+  assert.match(reports, /quantityTotalsByUnit/);
+  assert.match(reports, /\["ml", "g", "pcs"\]/);
+  assert.match(reports, /No service consumption matches this report/);
+  assert.match(reports, /inventory-service-report-row/);
+  assert.match(reports, /breakdown\.products\.map/);
+  assert.match(reports, /Unallocated historical consumption|Unallocated movements/);
+  assert.match(reports, /Service category \/ path/);
+  assert.doesNotMatch(reports, /const PENDING_REPORTS = \["Service-wise Consumption"/);
+  assert.match(reports, /reportType === "retail-sales"/);
+  assert.match(reports, /Allocated discounts/);
+  assert.match(reports, /Gross profit/);
+  assert.match(reports, /Financial allocation incomplete/);
+  assert.match(reports, /No retail product sales matches this report|No retail product sales match this report/);
+  assert.match(reports, /Known inventory cost/);
+  assert.match(reports, /activeReport\.summary\.knownInventoryCostPaise/);
+  assert.match(reports, /activeReport\.summary\.grossProfitPaise === null \? "Unavailable"/);
+  assert.doesNotMatch(reports, /const PENDING_REPORTS = \["Retail Product Sales"\]/);
   assert.match(reports, /weightedAverageUnitCostPaise === null \? "Unknown"/);
   assert.match(reports, /suggestedReplenishmentBaseUnits === null \? "Not available"/);
   assert.match(reports, /row\.archived/);
   assert.match(reports, /downloadInventoryReportCsv\(vendorId, reportType, filters\)/);
   assert.match(api, /reports\/\$\{encodeURIComponent\(reportType\)\}\/csv\$\{inventoryQuery\(filters\)\}/);
   assert.match(css, /inventory-report-metrics/);
+  assert.match(css, /inventory-service-product-breakdown/);
   assert.match(css, /@media \(max-width: 380px\)/);
+});
+
+test("service consumption rendering rejects stale report shapes and handles product breakdown contracts", () => {
+  const stockReport = { reportType: "current-stock", rows: [{ productId: "stock-1" }] };
+  const serviceReport = { reportType: "service-consumption", rows: [] };
+  assert.equal(isInventoryReportCurrent(stockReport, "service-consumption"), false);
+  assert.equal(isInventoryReportCurrent(serviceReport, "service-consumption"), true);
+
+  const oneProduct = getServiceProductBreakdown({
+    products: [{ productId: "product-1", productName: "Shampoo", baseUnit: "ml" }],
+  });
+  assert.equal(oneProduct.state, "available");
+  assert.equal(oneProduct.products.length, 1);
+
+  const multipleProducts = getServiceProductBreakdown({
+    products: [
+      { productId: "shared-product", productName: "Shampoo", baseUnit: "ml" },
+      { productId: "product-2", productName: "Serum", baseUnit: "ml" },
+    ],
+  });
+  assert.equal(multipleProducts.state, "available");
+  assert.deepEqual(
+    multipleProducts.products.map(getServiceProductRowKey),
+    ["shared-product", "product-2"]
+  );
+
+  assert.deepEqual(getServiceProductBreakdown({ products: [] }), { state: "empty", products: [] });
+  assert.deepEqual(getServiceProductBreakdown({}), { state: "missing", products: [] });
+
+  const sharedProductServices = [
+    { serviceKey: "vendor_menu_node:service-1", products: [{ productId: "shared-product" }] },
+    { serviceKey: "vendor_menu_node:service-2", products: [{ productId: "shared-product" }] },
+  ];
+  assert.deepEqual(
+    sharedProductServices.map((row, index) => getInventoryReportRowKey("service-consumption", row, index)),
+    ["vendor_menu_node:service-1", "vendor_menu_node:service-2"]
+  );
+
+  const unallocated = { serviceKey: "__unallocated__", attributionAvailable: false };
+  assert.equal(getInventoryReportRowKey("service-consumption", unallocated, 0), "__unallocated__");
+  assert.notEqual(
+    getInventoryReportRowKey("service-consumption", { serviceName: "Historical service" }, 0),
+    getInventoryReportRowKey("service-consumption", { serviceName: "Historical service" }, 1)
+  );
+  assert.equal(getInventoryReportRowKey("product-consumption", { productId: "product-1" }, 0), "product-1");
+  assert.equal(getInventoryReportRowKey("current-stock", { productId: "stock-1" }, 0), "stock-1");
+  assert.equal(getInventoryReportRowKey("low-stock", { productId: "low-1" }, 0), "low-1");
+  assert.equal(getInventoryReportRowKey("retail-sales", { productId: "retail-1" }, 0), "retail-1");
+  assert.match(reports, /isInventoryReportCurrent\(report, reportType\)/);
+  assert.match(reports, /Product breakdown is missing from the report response/);
 });

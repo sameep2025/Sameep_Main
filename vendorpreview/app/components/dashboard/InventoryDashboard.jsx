@@ -802,7 +802,7 @@ export default function InventoryDashboard({ vendorId }) {
 
       {tab === "mapping" ? <InventoryServiceMapping vendorId={vendorId} products={productOptions} onNotice={setNotice} onError={setError} /> : null}
 
-      {tab === "reports" ? <InventoryReports vendorId={vendorId} categories={categories} /> : null}
+      {tab === "reports" ? <InventoryReports vendorId={vendorId} categories={categories} products={productOptions} /> : null}
 
       {editor ? <div className="inventory-panel-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditor(null); }}><aside className="inventory-panel"><ProductForm product={editor.product} products={productOptions} saving={saving} onCancel={() => setEditor(null)} onSave={saveProduct} /></aside></div> : null}
       {detail ? <div className="inventory-panel-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}><aside className="inventory-panel"><ProductDetails product={detail} onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditor({ product: detail }); }} onOperation={(type) => { setDetail(null); openOperation(type, detail); }} onArchive={() => { setDetail(null); toggleArchive(detail); }} /></aside></div> : null}

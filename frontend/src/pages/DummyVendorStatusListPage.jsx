@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import API from "../api";
 import API_BASE_URL, { PREVIEW_BASE_URL } from "../config";
@@ -8,6 +8,7 @@ import DummyBusinessLocationModal from "../components/DummyBusinessLocationModal
 import DummyLocationPickerModal from "../components/DummyLocationPickerModal";
 import PricingDetailsModal from "../components/PricingDetailsModal";
 import WhatsappIntegrationModal from "../components/WhatsappIntegrationModal";
+import { useVendorStatusTarget } from "../utils/vendorStatusNavigation";
 
 const FALLBACK_STATUSES = [
   "Accepted",
@@ -21,6 +22,7 @@ const FALLBACK_STATUSES = [
 export default function DummyVendorStatusListPage() {
   const { categoryId, status } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -30,6 +32,12 @@ export default function DummyVendorStatusListPage() {
   const [statuses, setStatuses] = useState(FALLBACK_STATUSES);
   const [activeVendor, setActiveVendor] = useState(null);
   const [selectedVendorId, setSelectedVendorId] = useState(null);
+  const { targetVendorId, targetMessage, registerVendorRow } = useVendorStatusTarget({
+    search: location.search,
+    vendors,
+    loading,
+    setSelectedVendorId,
+  });
   const [showPicker, setShowPicker] = useState(false);
   const [showNearby, setShowNearby] = useState(false);
   const [showHours, setShowHours] = useState(false);
@@ -673,6 +681,7 @@ export default function DummyVendorStatusListPage() {
           Assign Plan ⭐
         </button>
       </div>
+      {targetMessage ? <div style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", padding: 10, borderRadius: 8, marginBottom: 10 }}>{targetMessage}</div> : null}
       {loading ? (
         <div>Loading...</div>
       ) : error ? (
@@ -695,7 +704,7 @@ export default function DummyVendorStatusListPage() {
           </thead>
           <tbody>
             {vendors.map((v) => (
-              <tr key={v._id}>
+              <tr key={v._id} ref={(node) => registerVendorRow(v._id, node)} style={targetVendorId === String(v._id) ? { background: "#eff6ff" } : undefined}>
                 <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
                   <input
                     type="radio"

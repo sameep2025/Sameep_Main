@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { LocationPickerModal } from "../components/LocationPickerModal";
 import BusinessLocationModal from "../components/BusinessLocationModal";
@@ -12,6 +12,7 @@ import {
 } from "../services/subscriptionService";
 // Use the same API_BASE_URL as in api.js
 import API_BASE_URL from "../config";
+import { useVendorStatusTarget } from "../utils/vendorStatusNavigation";
 
 
 // ---------------- Update Price Modal ----------------
@@ -145,6 +146,7 @@ function flattenTree(node, rows = [], parentLevels = []) {
 export default function VendorStatusListPage() {
   const { categoryId, status } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const devProxy = (() => {
     try {
       const loc = window.location;
@@ -158,6 +160,13 @@ export default function VendorStatusListPage() {
   const [error, setError] = useState("");
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [selectedVendorId, setSelectedVendorId] = useState(null);
+  const { targetVendorId, targetMessage, registerVendorRow } = useVendorStatusTarget({
+    search: location.search,
+    vendors,
+    loading,
+    setSelectedVendorId,
+    setSelectedVendor,
+  });
   const [showAddText, setShowAddText] = useState(false);
   const [addHeading, setAddHeading] = useState("");
   const [addDescription, setAddDescription] = useState("");
@@ -380,7 +389,7 @@ export default function VendorStatusListPage() {
           }));
 
           // ✅ Auto-select first vendor if none selected
-          if (!selectedVendor) {
+          if (!targetVendorId && !selectedVendor) {
             setSelectedVendor(v);
             setTree(treeData);
             setSelectedVendorId(v._id);
@@ -389,7 +398,7 @@ export default function VendorStatusListPage() {
         .catch(() => {});
     });
   }
-}, [vendors]);
+}, [targetVendorId, vendors]);
 
 
   const handleVendorClick = (vendor) => {
@@ -577,6 +586,7 @@ export default function VendorStatusListPage() {
           Assign Plan ⭐
         </button>
       </div>
+      {targetMessage ? <div style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", padding: 10, borderRadius: 8, marginBottom: 10 }}>{targetMessage}</div> : null}
       {vendors.length === 0 ? (
         <p>No vendors found in this status.</p>
       ) : (
@@ -595,7 +605,7 @@ export default function VendorStatusListPage() {
           </thead>
           <tbody>
             {vendors.map((v) => (
-              <tr key={v._id}>
+              <tr key={v._id} ref={(node) => registerVendorRow(v._id, node)} style={targetVendorId === String(v._id) ? { background: "#eff6ff" } : undefined}>
                 <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
                   <input
                     type="radio"

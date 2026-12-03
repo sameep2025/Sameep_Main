@@ -142,6 +142,32 @@ export function getMappingConsumptionError(value, baseUnit) {
   return "";
 }
 
+export function isInventoryReportCurrent(report, reportType) {
+  return Boolean(report && report.reportType === reportType);
+}
+
+export function getInventoryReportRowKey(reportType, row = {}, index = 0) {
+  if (reportType === "service-consumption") {
+    return row.serviceKey ||
+      (row.serviceSource && row.serviceId ? `${row.serviceSource}:${row.serviceId}` : "") ||
+      `service:${row.serviceName || "historical"}:${index}`;
+  }
+  return row.productId || `${reportType}:${row.productName || "historical"}:${index}`;
+}
+
+export function getServiceProductBreakdown(row = {}) {
+  if (!Object.prototype.hasOwnProperty.call(row, "products") || !Array.isArray(row.products)) {
+    return { state: "missing", products: [] };
+  }
+  if (!row.products.length) return { state: "empty", products: [] };
+  return { state: "available", products: row.products };
+}
+
+export function getServiceProductRowKey(product = {}, index = 0) {
+  return product.productId ||
+    `product:${product.productName || "historical"}:${product.baseUnit || "unit"}:${index}`;
+}
+
 export function normalizedComparableName(value) {
   return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-IN");
 }

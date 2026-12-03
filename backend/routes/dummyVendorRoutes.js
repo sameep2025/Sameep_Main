@@ -1261,6 +1261,7 @@ router.get("/byCategory/:categoryId", requireAdminAuth, async (req, res) => {
 
     const vendors = await DummyVendor.find(match)
       .select(PUBLIC_VENDOR_EXCLUSIONS)
+      .sort({ createdAt: -1, _id: -1 })
       .populate("customerId", "fullNumber phone")
       .populate("categoryId", "name price")
       .lean();

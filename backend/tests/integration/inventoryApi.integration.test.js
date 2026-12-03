@@ -23,6 +23,7 @@ const VendorResource = require("../../models/VendorResource");
 const inventoryRoutes = require("../../routes/vendorInventoryRoutes");
 const billingRoutes = require("../../routes/billingRoutes");
 const vendorMenuRoutes = require("../../routes/vendorMenuRoutes");
+const { postInventoryMovement } = require("../../services/inventoryStockService");
 const { PrepaidMongoIntegrationHarness } = require("./mongoReplSetHarness");
 
 const harness = new PrepaidMongoIntegrationHarness();
@@ -323,6 +324,119 @@ test("inventory stock reports preserve WAC, unknown costs, archived rows, filter
   assert.match(csv.text, /Report Unknown Product/);
   assert.match(csv.text, /Report Negative Product/);
   assert.equal((await request(http).get(`${base}/reports/current-stock`).set(auth(outsider.token))).status, 403);
+});
+
+test("product consumption report aggregates applied service ledger costs, bills and CSV filters", async () => {
+  const http = app();
+  const identity = await vendorSession();
+  const outsider = await vendorSession();
+  const known = await createProduct(http, identity, {
+    name: "Consumption Known Product",
+    category: "Consumption Category",
+    baseUnit: "ml",
+    packageSizeBaseUnits: 10,
+    packageLabel: "bottle",
+  });
+  const unknown = await createProduct(http, identity, {
+    name: "Consumption Unknown Product",
+    category: "Consumption Category",
+    baseUnit: "pcs",
+    packageSizeBaseUnits: 1,
+    packageLabel: "piece",
+  });
+  const base = `/api/vendor/inventory/${identity.vendor._id}`;
+  const opening = await request(http)
+    .post(`${base}/products/${known.id}/opening-stock`)
+    .set(auth(identity.token))
+    .set("Idempotency-Key", "consumption-known-opening")
+    .send({ quantityBaseUnits: 100, purchaseCostPerPackagePaise: 1000 });
+  assert.equal(opening.status, 201, JSON.stringify(opening.body));
+
+  const billId = new mongoose.Types.ObjectId();
+  const movement = {
+    vendorId: identity.vendor._id,
+    productId: known.id,
+    movementType: "SERVICE_CONSUMPTION",
+    quantityBaseUnits: 10,
+    idempotencyKey: "consumption-known-service-a",
+    source: { type: "BILL", billingSessionId: billId },
+    actor: { type: "SYSTEM", id: "billing-completion" },
+  };
+  await postInventoryMovement(movement);
+  await postInventoryMovement({ ...movement, quantityBaseUnits: 5, idempotencyKey: "consumption-known-service-b" });
+  const replay = await postInventoryMovement(movement);
+  assert.equal(replay.idempotentReplay, true);
+  await postInventoryMovement({
+    ...movement,
+    productId: unknown.id,
+    quantityBaseUnits: 3,
+    idempotencyKey: "consumption-unknown-service",
+  });
+  await postInventoryMovement({
+    ...movement,
+    movementType: "RETAIL_SALE",
+    quantityBaseUnits: 2,
+    idempotencyKey: "consumption-excluded-retail",
+  });
+  await postInventoryMovement({
+    ...movement,
+    movementType: "MANUAL_USAGE",
+    quantityBaseUnits: 2,
+    idempotencyKey: "consumption-excluded-manual",
+  });
+  await request(http).post(`${base}/products/${unknown.id}/archive`).set(auth(identity.token));
+
+  const response = await request(http)
+    .get(`${base}/reports/product-consumption?period=today&category=Consumption%20Category`)
+    .set(auth(identity.token));
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.data.rows.length, 2);
+  const knownRow = response.body.data.rows.find((row) => row.productId === known.id);
+  const unknownRow = response.body.data.rows.find((row) => row.productId === unknown.id);
+  assert.equal(knownRow.quantityBaseUnits, 15);
+  assert.equal(knownRow.distinctBillCount, 1);
+  assert.equal(knownRow.recordedConsumptionCostPaise, 1500);
+  assert.equal(unknownRow.quantityBaseUnits, 3);
+  assert.equal(unknownRow.recordedConsumptionCostPaise, null);
+  assert.equal(unknownRow.costState, "UNKNOWN");
+  assert.equal(unknownRow.archived, true);
+  assert.deepEqual(response.body.data.summary.quantityTotalsByUnit, { ml: 15, g: 0, pcs: 3 });
+  assert.equal(response.body.data.summary.distinctBillCount, 1);
+  assert.equal(response.body.data.summary.recordedConsumptionCostPaise, null);
+
+  const unallocated = await request(http)
+    .get(`${base}/reports/service-consumption?period=today`)
+    .set(auth(identity.token));
+  assert.equal(unallocated.status, 200, JSON.stringify(unallocated.body));
+  assert.equal(unallocated.body.data.rows.length, 1);
+  assert.equal(unallocated.body.data.rows[0].attributionAvailable, false);
+  assert.equal(unallocated.body.data.rows[0].serviceUnitsPerformed, null);
+  assert.equal(unallocated.body.data.summary.unallocatedMovementCount, 3);
+  assert.deepEqual(unallocated.body.data.summary.quantityTotalsByUnit, { ml: 15, g: 0, pcs: 3 });
+
+  const productFiltered = await request(http)
+    .get(`${base}/reports/product-consumption?period=today&productId=${known.id}`)
+    .set(auth(identity.token));
+  assert.equal(productFiltered.status, 200);
+  assert.deepEqual(productFiltered.body.data.rows.map((row) => row.productId), [known.id]);
+
+  const csv = await request(http)
+    .get(`${base}/reports/product-consumption/csv?period=today&category=Consumption%20Category`)
+    .set(auth(identity.token));
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers["content-type"], /text\/csv/);
+  assert.match(csv.text, /Consumption Known Product/);
+  assert.match(csv.text, /Consumption Unknown Product/);
+  assert.match(csv.text, /Unknown/);
+
+  const empty = await request(http)
+    .get(`${base}/reports/product-consumption?period=custom&from=2020-01-01&to=2020-01-02`)
+    .set(auth(identity.token));
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.data.rows.length, 0);
+  assert.equal((await request(http).get(`${base}/reports/product-consumption?period=today`)).status, 401);
+  assert.equal((await request(http).get(`${base}/reports/product-consumption?period=today`).set(auth(outsider.token))).status, 403);
+  assert.equal((await request(http).get(`${base}/reports/service-consumption?period=today`).set(auth(outsider.token))).status, 403);
 });
 
 test("opening, receipts, adjustments and usage are atomic, idempotent and retain history details", async () => {
@@ -819,7 +933,7 @@ test("completed bills deduct mapped service stock once and retain immutable cons
     .post(`${inventoryBase}/products/${product.id}/opening-stock`)
     .set(auth(identity.token))
     .set("Idempotency-Key", "billing-consumption-opening")
-    .send({ quantityBaseUnits: 100 });
+    .send({ quantityBaseUnits: 100, purchaseCostPerPackagePaise: 50_000 });
   await request(http).post(`${inventoryBase}/settings/activate`).set(auth(identity.token));
 
   const created = await request(http)
@@ -882,6 +996,40 @@ test("completed bills deduct mapped service stock once and retain immutable cons
   assert.equal(completed.inventoryConsumptionSnapshot.lines[0].consumptions[0].overrideTotalConsumptionBaseUnits, 24);
   assert.equal(completed.inventoryConsumptionSnapshot.aggregatedProducts[0].finalConsumptionBaseUnits, 29);
   assert.equal(completed.inventoryConsumptionSnapshot.aggregatedProducts[0].deductionQuantityBaseUnits, 29);
+
+  const serviceReport = await request(http)
+    .get(`${inventoryBase}/reports/service-consumption?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(serviceReport.status, 200, JSON.stringify(serviceReport.body));
+  assert.equal(serviceReport.body.data.rows.length, 2);
+  const mappedServiceRow = serviceReport.body.data.rows.find((row) => row.serviceId === String(service._id));
+  const sharedServiceRow = serviceReport.body.data.rows.find((row) => row.serviceId === String(sharedProductService._id));
+  assert.equal(mappedServiceRow.serviceUnitsPerformed, 2);
+  assert.equal(mappedServiceRow.products[0].quantityBaseUnits, 24);
+  assert.equal(sharedServiceRow.serviceUnitsPerformed, 1);
+  assert.equal(sharedServiceRow.products[0].quantityBaseUnits, 5);
+  assert.equal(serviceReport.body.data.summary.quantityTotalsByUnit.ml, 29);
+  assert.equal(serviceReport.body.data.summary.unallocatedMovementCount, 0);
+  const productReport = await request(http)
+    .get(`${inventoryBase}/reports/product-consumption?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(productReport.status, 200);
+  assert.equal(productReport.body.data.summary.quantityTotalsByUnit.ml, 29);
+  assert.equal(
+    serviceReport.body.data.summary.knownRecordedConsumptionCostPaise,
+    productReport.body.data.summary.knownRecordedConsumptionCostPaise
+  );
+  assert.equal(
+    serviceReport.body.data.summary.recordedConsumptionCostPaise,
+    productReport.body.data.summary.recordedConsumptionCostPaise
+  );
+
+  const serviceCsv = await request(http)
+    .get(`${inventoryBase}/reports/service-consumption/csv?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(serviceCsv.status, 200);
+  assert.match(serviceCsv.text, /Billing Mapped Service/);
+  assert.match(serviceCsv.text, /Shared Product Service/);
 
   const cancelled = await request(http)
     .post(`/api/billing/${billingId}/cancel/vendor-confirm`)
@@ -1085,6 +1233,27 @@ test("retail catalog and mixed billing use authoritative prices and idempotent s
   assert.equal(retry.body.data.idempotentReplay, true);
   assert.equal((await InventoryStockBalance.findOne({ productId: product.id }).lean()).quantityBaseUnits, 10);
 
+  const retailReport = await request(http)
+    .get(`${base}/reports/retail-sales?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(retailReport.status, 200, JSON.stringify(retailReport.body));
+  assert.equal(retailReport.body.data.rows.length, 1);
+  assert.equal(retailReport.body.data.rows[0].productName, "Gold Facial Kit");
+  assert.equal(retailReport.body.data.rows[0].quantityPackages, 2);
+  assert.equal(retailReport.body.data.rows[0].quantityBaseUnits, 2);
+  assert.equal(retailReport.body.data.rows[0].grossSalesPaise, 40_000);
+  assert.equal(retailReport.body.data.rows[0].allocatedDiscountsPaise, 0);
+  assert.equal(retailReport.body.data.rows[0].netSalesPaise, 40_000);
+  assert.equal(retailReport.body.data.rows[0].recordedInventoryCostPaise, 24_000);
+  assert.equal(retailReport.body.data.rows[0].grossProfitPaise, 16_000);
+  assert.equal(retailReport.body.data.rows[0].distinctBillCount, 1);
+  const retailCsv = await request(http)
+    .get(`${base}/reports/retail-sales/csv?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(retailCsv.status, 200, retailCsv.text);
+  assert.match(retailCsv.text, /Gold Facial Kit/);
+  assert.match(retailCsv.headers["content-type"], /text\/csv/);
+
   const historical = await request(http)
     .get(`/api/billing/${billingId}/vendor-detail?includeInventoryMovements=true`)
     .set(auth(identity.token));
@@ -1102,6 +1271,10 @@ test("retail catalog and mixed billing use authoritative prices and idempotent s
   assert.equal(historical.body.data.inventoryMovements[0].breakdown[0].serviceName, service.name);
   assert.equal(historical.body.data.inventoryMovements[1].breakdown[0].productName, "Gold Facial Kit");
   const outsider = await vendorSession();
+  const unauthorizedReport = await request(http)
+    .get(`${base}/reports/retail-sales?period=today`)
+    .set(auth(outsider.token));
+  assert.equal(unauthorizedReport.status, 403, JSON.stringify(unauthorizedReport.body));
   const unauthorized = await request(http)
     .get(`/api/billing/${billingId}/vendor-detail?includeInventoryMovements=true`)
     .set(auth(outsider.token));
@@ -1115,6 +1288,11 @@ test("retail catalog and mixed billing use authoritative prices and idempotent s
     .set(auth(identity.token))
     .send({ reason: "WRONG_SERVICES" });
   assert.equal((await InventoryStockBalance.findOne({ productId: product.id }).lean()).quantityBaseUnits, 10);
+  const cancelledReport = await request(http)
+    .get(`${base}/reports/retail-sales?period=today&productId=${product.id}`)
+    .set(auth(identity.token));
+  assert.equal(cancelledReport.status, 200, JSON.stringify(cancelledReport.body));
+  assert.equal(cancelledReport.body.data.rows.length, 0);
 });
 
 test("retail-only billing allows negative stock and paused inventory skips deductions", async () => {

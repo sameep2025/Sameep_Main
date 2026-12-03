@@ -5,6 +5,7 @@ import AddCustomerModal from "../components/AddCustomerModal";
 import ActivateBusinessModal from "../components/ActivateBusinessModal";
 import ActivateDummyBusinessModal from "../components/ActivateDummyBusinessModal";
 import API_BASE_URL from "../config";
+import { buildVendorStatusSelectionPath } from "../utils/vendorStatusNavigation";
 
 function CustomersPage() {
   const navigate = useNavigate();
@@ -14,7 +15,6 @@ function CustomersPage() {
   const [openActivateDummy, setOpenActivateDummy] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [dummyAvailable, setDummyAvailable] = useState(true);
   const [loginHistory, setLoginHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -34,18 +34,9 @@ function CustomersPage() {
 
   useEffect(() => {
     fetchCustomers();
-    // Avoid noisy 404s in hosted envs lacking dummy endpoints; hide button instead
-    try {
-      const isHosted = /go-kar\.net/i.test(String(API_BASE_URL || ""));
-      setDummyAvailable(!isHosted);
-    } catch { setDummyAvailable(true); }
   }, []);
 
   const handleActivateClick = (customer) => {
-    setSelectedCustomer(customer);
-    setOpenActivateDummy(true);
-  };
-  const handleActivateDummyClick = (customer) => {
     setSelectedCustomer(customer);
     setOpenActivateDummy(true);
   };
@@ -64,6 +55,15 @@ function CustomersPage() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const viewLinkedVendor = (linkedBusiness) => {
+    const destination = buildVendorStatusSelectionPath(linkedBusiness);
+    if (!destination) {
+      alert("This linked vendor does not have enough category or status information to open the Preview list.");
+      return;
+    }
+    navigate(destination);
   };
 
   return (
@@ -133,11 +133,13 @@ function CustomersPage() {
         ) : customers.length === 0 ? (
           <div>No customers yet</div>
         ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", minWidth: 820, borderCollapse: "collapse" }}>
             <thead>
               <tr>
                 <th>Select</th>
                 <th>Mobile</th>
+                <th>Linked Business</th>
                 <th>Added At</th>
                 <th>Actions</th>
               </tr>
@@ -153,6 +155,26 @@ function CustomersPage() {
                     />
                   </td>
                   <td>{c.countryCode ? `+${c.countryCode}` : ""} {c.phone}</td>
+                  <td style={{ minWidth: 220, padding: "8px 10px" }}>
+                    {c.linkedBusiness?.state === "LINKED" ? (
+                      <div style={{ display: "grid", gap: 3 }}>
+                        <strong>{c.linkedBusiness.businessName}</strong>
+                        <span style={{ fontSize: 12, color: "#4b5563" }}>{c.linkedBusiness.categoryName}</span>
+                        {c.linkedBusiness.businessStatus ? <span style={{ fontSize: 11, color: "#6b7280" }}>{c.linkedBusiness.businessStatus}</span> : null}
+                        <button
+                          type="button"
+                          onClick={() => viewLinkedVendor(c.linkedBusiness)}
+                          style={{ width: "fit-content", marginTop: 3, padding: "4px 8px", borderRadius: 6, border: "1px solid #2563eb", background: "#fff", color: "#1d4ed8", cursor: "pointer", fontSize: 11 }}
+                        >
+                          View Vendor
+                        </button>
+                      </div>
+                    ) : c.linkedBusiness?.state === "CONFLICT" ? (
+                      <div style={{ color: "#b45309", fontWeight: 600 }}>
+                        Data conflict: {c.linkedBusiness.matchCount} linked businesses
+                      </div>
+                    ) : "No linked business"}
+                  </td>
                   <td>{new Date(c.createdAt).toLocaleString()}</td>
                   <td>
                     <div style={{ display:"flex", gap:8 }}>
@@ -189,6 +211,7 @@ function CustomersPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

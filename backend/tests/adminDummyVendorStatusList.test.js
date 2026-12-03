@@ -45,6 +45,7 @@ test("admin vendor status list requires authentication and preserves status filt
   const originalFind = DummyVendor.find;
   let receivedMatch;
   let receivedProjection;
+  let receivedSort;
   t.after(() => {
     DummyVendor.find = originalFind;
   });
@@ -53,6 +54,7 @@ test("admin vendor status list requires authentication and preserves status filt
     receivedMatch = match;
     return {
       select(projection) { receivedProjection = projection; return this; },
+      sort(sort) { receivedSort = sort; return this; },
       populate() { return this; },
       async lean() {
         return [{
@@ -93,6 +95,7 @@ test("admin vendor status list requires authentication and preserves status filt
   assert.equal(String(receivedMatch.categoryId), CATEGORY_ID);
   assert.equal(receivedMatch.status.test("Published"), true);
   assert.equal(receivedMatch.status.test("Pending"), false);
+  assert.deepEqual(receivedSort, { createdAt: -1, _id: -1 });
 
   const projectionQuery = originalFind.call(DummyVendor, {}).select(receivedProjection);
   projectionQuery._applyPaths();

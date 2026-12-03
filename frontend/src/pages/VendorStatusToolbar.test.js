@@ -12,5 +12,9 @@ test.each(["DummyVendorStatusListPage.jsx", "VendorStatusListPage.jsx"])(
     expect(source).toMatch(/zIndex: 20/);
     expect(source).toMatch(/flexWrap: 'wrap'/);
     expect(source).toMatch(/checked=\{selectedVendorId === v\._id\}/);
+    expect(source).toMatch(/useVendorStatusTarget/);
+    expect(source).toMatch(/registerVendorRow\(v\._id, node\)/);
+    expect(source).toMatch(/targetMessage/);
+    expect(source).toMatch(/targetVendorId === String\(v\._id\)/);
   }
 );

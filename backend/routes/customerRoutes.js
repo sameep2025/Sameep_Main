@@ -27,6 +27,9 @@ const {
   onboardingMobileFingerprint,
   verifyOnboardingBypassPasscode,
 } = require("../services/onboardingBypassService");
+const {
+  loadAdminCustomersWithBusinesses,
+} = require("../services/adminCustomerBusinessLinkService");
 
 const router = express.Router();
 
@@ -1059,7 +1062,7 @@ router.get("/session-context", requireCustomerSession, async (req, res) => {
 router.get("/", requireAdminAuth, async (req, res) => {
   logApi(req, res, "list-customers");
   try {
-    const customers = await Customer.find().sort({ createdAt: -1 });
+    const customers = await loadAdminCustomersWithBusinesses();
     res.json(customers);
   } catch (err) {
     console.error("GET /api/customers error:", err.message);
