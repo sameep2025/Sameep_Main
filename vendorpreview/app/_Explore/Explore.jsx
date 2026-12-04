@@ -29,6 +29,12 @@ import MembershipPlansDashboard from "../components/dashboard/MembershipPlansDas
 import InventoryDashboard from "../components/dashboard/InventoryDashboard";
 import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
 import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
+import AdminDashboardV2 from "../components/dashboard/AdminDashboardV2.jsx";
+import DashboardVersionSwitcher from "../components/dashboard/DashboardVersionSwitcher.jsx";
+import {
+  getDashboardVariantStorageKey,
+  normalizeDashboardVariant,
+} from "../components/dashboard/dashboardV2Utils.mjs";
 import GstReports from "../components/dashboard/GstReports";
 import AppointmentCalendar, { TodayAppointmentsWidget } from "../components/dashboard/AppointmentCalendar";
 import { useSearchParams } from "next/navigation";
@@ -1551,6 +1557,10 @@ function ExploreContent({ onReady, onOpenServices }) {
     return stored || "preview";
   };
   const [viewMode, setViewMode] = useState("preview");
+  const [dashboardPreference, setDashboardPreference] = useState({
+    vendorId: "",
+    variant: "classic",
+  });
   const [appointmentCalendarInitialDate, setAppointmentCalendarInitialDate] = useState("");
   const previousViewModeRef = useRef("preview");
 
@@ -1639,6 +1649,14 @@ function ExploreContent({ onReady, onOpenServices }) {
     setQuickLoginConfirmPasscode("");
     setQuickLoginPasscodeError("");
     setSavingQuickLoginPasscode(false);
+  };
+
+  const openQuickLoginPasscodeSettings = () => {
+    setQuickLoginPasscodeNotice("");
+    setQuickLoginPasscodeError("");
+    setQuickLoginPasscode("");
+    setQuickLoginConfirmPasscode("");
+    setShowQuickLoginPasscodeModal(true);
   };
 
   const resetVendorLoginState = ({ clearPendingAction = true } = {}) => {
@@ -2730,6 +2748,30 @@ function ExploreContent({ onReady, onOpenServices }) {
     vendorInfo?._id ||
     vendorInfo?.vendor?._id ||
     null;
+  const dashboardVariant = dashboardPreference.vendorId === String(vendorId || "")
+    ? dashboardPreference.variant
+    : "classic";
+
+  useEffect(() => {
+    let cancelled = false;
+    const storedVariant = typeof window !== "undefined" && vendorId
+      ? normalizeDashboardVariant(localStorage.getItem(getDashboardVariantStorageKey(vendorId)))
+      : "classic";
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setDashboardPreference({ vendorId: String(vendorId || ""), variant: storedVariant });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [vendorId]);
+
+  const selectDashboardVariant = (variant) => {
+    const normalizedVariant = normalizeDashboardVariant(variant);
+    setDashboardPreference({ vendorId: String(vendorId || ""), variant: normalizedVariant });
+    if (typeof window !== "undefined" && vendorId) {
+      localStorage.setItem(getDashboardVariantStorageKey(vendorId), normalizedVariant);
+    }
+  };
   const inventoryConsumptionPreviewKey = useMemo(
     () => createInventoryConsumptionPreviewKey(cartItems),
     [cartItems]
@@ -6354,6 +6396,72 @@ function ExploreContent({ onReady, onOpenServices }) {
     }
   }, [cartTotal]);
 
+  const dashboardNavigationGroups = [
+    {
+      id: "daily-operations",
+      label: "Daily Operations",
+      items: [
+        { id: "quick-billing", label: "Quick Billing", icon: "billing", onSelect: enterVendorBilling },
+        { id: "appointments", label: "Appointments", icon: "calendar", onSelect: () => setViewMode("appointment-calendar") },
+        { id: "enquiries", label: "Enquiries", icon: "enquiries", onSelect: () => setViewMode("enquiries-dashboard") },
+      ],
+    },
+    {
+      id: "business-management",
+      label: "Business Management",
+      items: [
+        { id: "profile", label: "Profile", icon: "profile", onSelect: () => setViewMode("profile-dashboard") },
+        { id: "menu-pricing", label: "Menu & Pricing", icon: "menu", onSelect: () => handleOpenServices("packages") },
+        { id: "memberships", label: "Memberships", icon: "membership", onSelect: () => setViewMode("membership-plans-dashboard") },
+        { id: "inventory", label: "Inventory", icon: "inventory", onSelect: () => setViewMode("inventory-dashboard") },
+        ...(hrEnabled
+          ? [{ id: "staff", label: `${hrDashboardTitle} / Staff Incentives`, icon: "staff", onSelect: () => setViewMode("stylists-dashboard") }]
+          : []),
+        { id: "loyalty", label: "Loyalty", icon: "loyalty", onSelect: () => setViewMode("loyalty") },
+      ],
+    },
+    {
+      id: "finance-reports",
+      label: "Finance & Reports",
+      items: [
+        {
+          id: "revenues",
+          label: "Revenues",
+          icon: "revenue",
+          onSelect: () => {
+            setActiveRevenueTab("today");
+            setViewMode("revenue-dashboard");
+          },
+        },
+        {
+          id: "profit-loss",
+          label: "Profit & Loss",
+          icon: "profit",
+          onSelect: () => {
+            setActiveRevenueTab("profit-loss");
+            setViewMode("revenue-dashboard");
+          },
+        },
+        { id: "expenses", label: "Expenses", icon: "expenses", onSelect: () => setViewMode("expense-management-dashboard") },
+        { id: "gst-reports", label: "GST Reports", icon: "gst", onSelect: () => setViewMode("gst-reports-dashboard") },
+        { id: "customer-analytics", label: "Customer Analytics", icon: "customers", onSelect: () => setViewMode("customer-analytics-dashboard") },
+        { id: "website-analytics", label: "Website Analytics", icon: "analytics", onSelect: () => setViewMode("website-analytics-dashboard") },
+      ],
+    },
+    {
+      id: "marketing-settings",
+      label: "Marketing & Settings",
+      items: [
+        { id: "whatsapp-business", label: "WhatsApp Business", icon: "whatsapp", onSelect: () => setViewMode("whatsapp-business-dashboard") },
+        { id: "whatsapp-marketing", label: "WhatsApp Marketing", icon: "marketing", onSelect: () => setViewMode("whatsapp-marketing-dashboard") },
+        { id: "subscription", label: "Subscription", icon: "subscription", onSelect: () => setViewMode("subscription-dashboard") },
+        ...(!isAdminImpersonationSession
+          ? [{ id: "quick-login-passcode", label: "Quick Login Passcode", icon: "passcode", onSelect: openQuickLoginPasscodeSettings }]
+          : []),
+      ],
+    },
+  ];
+
   return (
     <>
 
@@ -8280,12 +8388,17 @@ function ExploreContent({ onReady, onOpenServices }) {
         <div className="new-dashboard-overlay">
           <div className="new-dashboard-shell">
             {renderDashboardHeader("Dashboard", () => setViewMode("preview"))}
+            <DashboardVersionSwitcher
+              value={dashboardVariant}
+              onChange={selectDashboardVariant}
+            />
             {quickLoginPasscodeNotice && (
               <div className="quick-login-passcode-notice">
                 {quickLoginPasscodeNotice}
               </div>
             )}
 
+            {dashboardVariant === "classic" ? (
             <div className="new-dashboard-grid">
               <div
                 className="new-dashboard-card new-dashboard-card-action"
@@ -8414,13 +8527,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                   ? [{
                       title: "Quick Login Passcode",
                       description: "Set or change your 4-digit passcode for faster login.",
-                      onClick: () => {
-                        setQuickLoginPasscodeNotice("");
-                        setQuickLoginPasscodeError("");
-                        setQuickLoginPasscode("");
-                        setQuickLoginConfirmPasscode("");
-                        setShowQuickLoginPasscodeModal(true);
-                      },
+                      onClick: openQuickLoginPasscodeSettings,
                     }]
                   : []),
               ].map((card) => (
@@ -8449,6 +8556,14 @@ function ExploreContent({ onReady, onOpenServices }) {
                   </div>
                 </div>
               ))}
+            </div>
+            ) : null}
+            <div hidden={dashboardVariant !== "v2"}>
+              <AdminDashboardV2
+                active={dashboardVariant === "v2"}
+                vendorId={vendorId}
+                navigationGroups={dashboardNavigationGroups}
+              />
             </div>
           </div>
         </div>

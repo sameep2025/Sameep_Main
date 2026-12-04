@@ -1,0 +1,180 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  LuBadgePercent,
+  LuCalendar,
+  LuChartNoAxesCombined,
+  LuChevronLeft,
+  LuChevronRight,
+  LuClipboardList,
+  LuCreditCard,
+  LuFileText,
+  LuGift,
+  LuIndianRupee,
+  LuList,
+  LuLock,
+  LuMegaphone,
+  LuMenu,
+  LuMessageCircle,
+  LuPackage,
+  LuReceipt,
+  LuStore,
+  LuUser,
+  LuUserRoundSearch,
+  LuUsers,
+  LuWallet,
+  LuX,
+} from "react-icons/lu";
+
+const NAV_ICONS = {
+  analytics: LuChartNoAxesCombined,
+  billing: LuReceipt,
+  calendar: LuCalendar,
+  customers: LuUserRoundSearch,
+  enquiries: LuMessageCircle,
+  expenses: LuWallet,
+  gst: LuFileText,
+  inventory: LuPackage,
+  loyalty: LuGift,
+  marketing: LuMegaphone,
+  membership: LuBadgePercent,
+  menu: LuList,
+  passcode: LuLock,
+  profile: LuUser,
+  profit: LuChartNoAxesCombined,
+  revenue: LuIndianRupee,
+  staff: LuUsers,
+  subscription: LuCreditCard,
+  whatsapp: LuMessageCircle,
+};
+
+export function DashboardNavIcon({ name }) {
+  const Icon = NAV_ICONS[name] || LuClipboardList || LuStore;
+  return <Icon aria-hidden="true" />;
+}
+
+export default function AdminDashboardV2Sidebar({ groups }) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const openButtonRef = useRef(null);
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const openButton = openButtonRef.current;
+    const dashboardOverlay = openButton?.closest(".new-dashboard-overlay");
+    const previousOverlayOverflow = dashboardOverlay?.style.overflowY || "";
+    document.body.style.overflow = "hidden";
+    if (dashboardOverlay) dashboardOverlay.style.overflowY = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+      if (event.key !== "Tab") return;
+      const drawer = document.getElementById("admin-v2-navigation");
+      const focusable = Array.from(drawer?.querySelectorAll("button:not([disabled])") || []);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (dashboardOverlay) dashboardOverlay.style.overflowY = previousOverlayOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+      openButton?.focus();
+    };
+  }, [drawerOpen]);
+
+  const navigate = (item) => {
+    setDrawerOpen(false);
+    item.onSelect();
+  };
+
+  return (
+    <div className={`admin-v2-sidebar-host ${desktopCollapsed ? "collapsed" : ""}`}>
+      <button
+        ref={openButtonRef}
+        type="button"
+        className="admin-v2-mobile-menu-button"
+        aria-label="Open dashboard navigation"
+        aria-expanded={drawerOpen}
+        aria-controls="admin-v2-navigation"
+        onClick={() => setDrawerOpen(true)}
+      >
+        <LuMenu aria-hidden="true" />
+        <span>Menu</span>
+      </button>
+
+      {drawerOpen ? (
+        <button
+          type="button"
+          className="admin-v2-drawer-backdrop"
+          aria-label="Close dashboard navigation"
+          onClick={() => setDrawerOpen(false)}
+        />
+      ) : null}
+
+      <aside
+        id="admin-v2-navigation"
+        className={`admin-v2-sidebar ${drawerOpen ? "open" : ""}`}
+        aria-label="Admin dashboard navigation"
+        role={drawerOpen ? "dialog" : undefined}
+        aria-modal={drawerOpen ? "true" : undefined}
+      >
+        <div className="admin-v2-sidebar-heading">
+          <div className="admin-v2-sidebar-brand" aria-hidden={desktopCollapsed}>
+            <span>YNOT</span>
+            <small>Admin</small>
+          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="admin-v2-sidebar-close"
+            aria-label="Close dashboard navigation"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <LuX aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="admin-v2-sidebar-collapse"
+            aria-label={desktopCollapsed ? "Expand dashboard sidebar" : "Collapse dashboard sidebar"}
+            aria-pressed={desktopCollapsed}
+            onClick={() => setDesktopCollapsed((current) => !current)}
+          >
+            {desktopCollapsed ? <LuChevronRight aria-hidden="true" /> : <LuChevronLeft aria-hidden="true" />}
+          </button>
+        </div>
+
+        <nav className="admin-v2-sidebar-scroll">
+          {groups.map((group) => (
+            <section key={group.id} className="admin-v2-nav-group">
+              <h2>{group.label}</h2>
+              {group.items.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  title={desktopCollapsed ? item.label : undefined}
+                  onClick={() => navigate(item)}
+                >
+                  <span className="admin-v2-nav-icon"><DashboardNavIcon name={item.icon} /></span>
+                  <span className="admin-v2-nav-label">{item.label}</span>
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
+      </aside>
+    </div>
+  );
+}
