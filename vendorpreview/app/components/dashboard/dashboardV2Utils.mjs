@@ -16,6 +16,16 @@ export function getDashboardVariantStorageKey(vendorId) {
   return normalizedVendorId ? `ynotDashboardVariant:${normalizedVendorId}` : "";
 }
 
+export function getBusinessInitials(businessName) {
+  const words = String(businessName || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return "B";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
 function getIstDateParts(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new TypeError("Valid date required");

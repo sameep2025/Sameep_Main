@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildYesterdayComparison,
   getDashboardVariantStorageKey,
+  getBusinessInitials,
   getIstDateKey,
   getLastSevenDaysIstRange,
   getYesterdayIstDateKey,
@@ -24,6 +25,12 @@ test("Classic is the safe default and dashboard preferences are vendor scoped", 
   assert.equal(getDashboardVariantStorageKey("vendor-a"), "ynotDashboardVariant:vendor-a");
   assert.equal(getDashboardVariantStorageKey(" vendor-b "), "ynotDashboardVariant:vendor-b");
   assert.equal(getDashboardVariantStorageKey(""), "");
+});
+
+test("business branding creates compact, deterministic logo fallbacks", () => {
+  assert.equal(getBusinessInitials("Hassan Urban Salon"), "HS");
+  assert.equal(getBusinessInitials(" ReLook "), "RE");
+  assert.equal(getBusinessInitials(""), "B");
 });
 
 test("seven-day dashboard ranges use exact Asia Kolkata boundaries", () => {
@@ -137,4 +144,22 @@ test("mobile sidebar includes keyboard close, focus restoration and scroll locki
   assert.match(css, /@media \(max-width: 800px\)/);
   assert.match(css, /width: min\(84vw, 310px\)/);
   assert.match(css, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+test("V2 sidebar uses existing vendor branding with resilient compact fallbacks", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+  const dashboard = read("app/components/dashboard/AdminDashboardV2.jsx");
+  const sidebar = read("app/components/dashboard/AdminDashboardV2Sidebar.jsx");
+  const css = read("app/components/dashboard/AdminDashboardV2.css");
+
+  assert.match(explore, /businessName=\{vendorInfo\?\.businessName \|\| vendorInfo\?\.vendor\?\.businessName \|\| vendorInfo\?\.name\}/);
+  assert.match(explore, /logoUrl=\{vendorInfo\?\.logoUrl\}/);
+  assert.match(dashboard, /<AdminDashboardV2Sidebar[\s\S]*?businessName=\{businessName\}[\s\S]*?logoUrl=\{logoUrl\}/);
+  assert.match(sidebar, /Business Dashboard/);
+  assert.match(sidebar, /getBusinessInitials\(displayBusinessName\)/);
+  assert.match(sidebar, /onError=\{\(\) => setFailedLogoUrl\(normalizedLogoUrl\)\}/);
+  assert.doesNotMatch(sidebar, /fetch\s*\(/);
+  assert.match(css, /text-overflow: ellipsis/);
+  assert.match(css, /\.admin-v2-sidebar-host\.collapsed \.admin-v2-business-copy \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?\.admin-v2-sidebar-host\.collapsed \.admin-v2-business-copy \{ display: grid; \}/);
 });

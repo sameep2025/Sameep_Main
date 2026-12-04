@@ -55,7 +55,7 @@ function Comparison({ today, yesterday, available }) {
   );
 }
 
-export default function AdminDashboardV2({ active, vendorId, navigationGroups }) {
+export default function AdminDashboardV2({ active, vendorId, navigationGroups, businessName, logoUrl }) {
   const [summary, setSummary] = useState(null);
   const [summaryStatus, setSummaryStatus] = useState("idle");
   const [summaryLoadedKey, setSummaryLoadedKey] = useState("");
@@ -212,7 +212,11 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups })
 
   return (
     <div className="admin-v2-layout">
-      <AdminDashboardV2Sidebar groups={navigationGroups} />
+      <AdminDashboardV2Sidebar
+        groups={navigationGroups}
+        businessName={businessName}
+        logoUrl={logoUrl}
+      />
       <main className="admin-v2-main">
         <header className="admin-v2-welcome">
           <div>

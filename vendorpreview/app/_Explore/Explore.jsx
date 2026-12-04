@@ -8563,6 +8563,8 @@ function ExploreContent({ onReady, onOpenServices }) {
                 active={dashboardVariant === "v2"}
                 vendorId={vendorId}
                 navigationGroups={dashboardNavigationGroups}
+                businessName={vendorInfo?.businessName || vendorInfo?.vendor?.businessName || vendorInfo?.name}
+                logoUrl={vendorInfo?.logoUrl}
               />
             </div>
           </div>

@@ -26,6 +26,7 @@ import {
   LuWallet,
   LuX,
 } from "react-icons/lu";
+import { getBusinessInitials } from "./dashboardV2Utils.mjs";
 
 const NAV_ICONS = {
   analytics: LuChartNoAxesCombined,
@@ -54,11 +55,15 @@ export function DashboardNavIcon({ name }) {
   return <Icon aria-hidden="true" />;
 }
 
-export default function AdminDashboardV2Sidebar({ groups }) {
+export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = useState("");
   const openButtonRef = useRef(null);
   const closeButtonRef = useRef(null);
+  const displayBusinessName = String(businessName || "").trim() || "Your Business";
+  const normalizedLogoUrl = String(logoUrl || "").trim();
+  const showLogo = normalizedLogoUrl && failedLogoUrl !== normalizedLogoUrl;
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -132,9 +137,24 @@ export default function AdminDashboardV2Sidebar({ groups }) {
         aria-modal={drawerOpen ? "true" : undefined}
       >
         <div className="admin-v2-sidebar-heading">
-          <div className="admin-v2-sidebar-brand" aria-hidden={desktopCollapsed}>
-            <span>YNOT</span>
-            <small>Admin</small>
+          <div className="admin-v2-sidebar-brand">
+            <div className="admin-v2-business-logo">
+              {showLogo ? (
+                // Vendor logos use runtime URLs, so Next Image cannot preconfigure their hosts.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={normalizedLogoUrl}
+                  alt={`${displayBusinessName} logo`}
+                  onError={() => setFailedLogoUrl(normalizedLogoUrl)}
+                />
+              ) : (
+                <span aria-hidden="true">{getBusinessInitials(displayBusinessName)}</span>
+              )}
+            </div>
+            <div className="admin-v2-business-copy">
+              <strong title={displayBusinessName}>{displayBusinessName}</strong>
+              <small>Business Dashboard</small>
+            </div>
           </div>
           <button
             ref={closeButtonRef}

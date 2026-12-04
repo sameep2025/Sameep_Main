@@ -63,10 +63,37 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.admin-v2-sidebar-brand { display: grid; min-width: 0; }
-.admin-v2-sidebar-brand span { color: #f5d97a; font-size: 17px; font-weight: 900; letter-spacing: 0.08em; }
-.admin-v2-sidebar-brand small { color: rgba(255, 255, 255, 0.48); font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; }
-.admin-v2-sidebar-host.collapsed .admin-v2-sidebar-brand { display: none; }
+.admin-v2-sidebar-brand { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.admin-v2-business-logo {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid rgba(230, 195, 122, 0.34);
+  border-radius: 12px;
+  background: rgba(230, 195, 122, 0.11);
+  color: #f5d97a;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.admin-v2-business-logo img { width: 100%; height: 100%; object-fit: cover; }
+.admin-v2-business-copy { display: grid; min-width: 0; line-height: 1.2; }
+.admin-v2-business-copy strong {
+  display: block;
+  overflow: hidden;
+  color: #fff7df;
+  font-size: 13px;
+  font-weight: 850;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-v2-business-copy small { margin-top: 4px; color: rgba(255, 255, 255, 0.48); font-size: 9px; letter-spacing: 0.04em; }
+.admin-v2-sidebar-host.collapsed .admin-v2-sidebar-heading { flex-direction: column; padding-inline: 8px; }
+.admin-v2-sidebar-host.collapsed .admin-v2-business-copy { display: none; }
+.admin-v2-sidebar-host.collapsed .admin-v2-sidebar-collapse { margin-left: 0; }
 
 .admin-v2-sidebar-collapse,
 .admin-v2-sidebar-close,
@@ -238,7 +265,9 @@
   .admin-v2-sidebar.open { transform: translateX(0); }
   .admin-v2-sidebar-close { display: inline-grid; margin-left: auto; }
   .admin-v2-sidebar-collapse { display: none; }
-  .admin-v2-sidebar-host.collapsed .admin-v2-sidebar-brand { display: grid; }
+  .admin-v2-sidebar-host.collapsed .admin-v2-sidebar-heading { flex-direction: row; padding-inline: 13px; }
+  .admin-v2-sidebar-host.collapsed .admin-v2-sidebar-brand { display: flex; }
+  .admin-v2-sidebar-host.collapsed .admin-v2-business-copy { display: grid; }
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-group h2 { display: block; }
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-label { display: inline; }
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-group button { justify-content: flex-start; padding-inline: 10px; }
