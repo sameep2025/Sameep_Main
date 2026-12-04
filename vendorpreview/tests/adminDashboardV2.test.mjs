@@ -146,6 +146,35 @@ test("mobile sidebar includes keyboard close, focus restoration and scroll locki
   assert.match(css, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
 });
 
+test("V2 quick actions stay accessible without duplicating navigation behavior", () => {
+  const dashboard = read("app/components/dashboard/AdminDashboardV2.jsx");
+  const sidebar = read("app/components/dashboard/AdminDashboardV2Sidebar.jsx");
+  const css = read("app/components/dashboard/AdminDashboardV2.css");
+
+  for (const [id, desktopLabel, mobileLabel] of [
+    ["quick-billing", "Quick Billing", "Billing"],
+    ["appointments", "Appointments", "Bookings"],
+    ["revenues", "Revenues", "Revenue"],
+    ["expenses", "Expenses", "Expenses"],
+  ]) {
+    assert.match(dashboard, new RegExp(`id: "${id}"[\\s\\S]*?desktopLabel: "${desktopLabel}"[\\s\\S]*?mobileLabel: "${mobileLabel}"`));
+  }
+  assert.match(dashboard, /navigationItems\.find\(\(item\) => item\.id === action\.id\)/);
+  assert.match(dashboard, /active && !drawerOpen/);
+  assert.match(dashboard, /className="admin-v2-quick-toolbar"[\s\S]*?onClick=\{item\.onSelect\}/);
+  assert.doesNotMatch(dashboard, /<h2>Quick Actions<\/h2>/);
+  assert.match(dashboard, /onDrawerOpenChange=\{setDrawerOpen\}/);
+  assert.match(sidebar, /onDrawerOpenChange\?\.\(open\)/);
+
+  assert.match(css, /\.admin-v2-quick-toolbar \{[\s\S]*?position: sticky;[\s\S]*?top: 8px/);
+  assert.match(css, /\.admin-v2-quick-toolbar button:focus-visible[\s\S]*?outline: 2px solid #f5d97a/);
+  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?\.admin-v2-quick-toolbar \{[\s\S]*?position: fixed/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+  assert.match(css, /z-index: 10020/);
+  assert.match(css, /\.admin-v2-drawer-backdrop[\s\S]*?z-index: 10030/);
+  assert.match(css, /\.admin-v2-main \{ padding-bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+});
+
 test("V2 sidebar uses existing vendor branding with resilient compact fallbacks", () => {
   const explore = read("app/_Explore/Explore.jsx");
   const dashboard = read("app/components/dashboard/AdminDashboardV2.jsx");

@@ -12,6 +12,7 @@ import {
 import { API_BASE_URL } from "../../../config";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
 import RevenueTrendChart from "./RevenueTrendChart.jsx";
+import MonthEndForecastCard from "./MonthEndForecastCard.jsx";
 import { normalizeTrendPoint } from "./revenueAnalytics.mjs";
 import {
   buildYesterdayComparison,
@@ -28,6 +29,13 @@ const currency = new Intl.NumberFormat("en-IN", {
   currency: "INR",
   maximumFractionDigits: 0,
 });
+
+const QUICK_ACTIONS = [
+  { id: "quick-billing", desktopLabel: "Quick Billing", mobileLabel: "Billing" },
+  { id: "appointments", desktopLabel: "Appointments", mobileLabel: "Bookings" },
+  { id: "revenues", desktopLabel: "Revenues", mobileLabel: "Revenue" },
+  { id: "expenses", desktopLabel: "Expenses", mobileLabel: "Expenses" },
+];
 
 function formatMetric(value, formatter = (number) => number.toLocaleString("en-IN")) {
   return value === null ? "Unavailable" : formatter(value);
@@ -69,6 +77,7 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
   const [appointmentsLoadedKey, setAppointmentsLoadedKey] = useState("");
   const [appointmentsRetry, setAppointmentsRetry] = useState(0);
   const [selectedTrendDate, setSelectedTrendDate] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const loadedSummaryRef = useRef("");
   const loadedTrendRef = useRef("");
   const loadedAppointmentsRef = useRef("");
@@ -204,8 +213,12 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
   const yesterdayNetCollected = trendStatus === "ready"
     ? finiteNumberOrNull(yesterdayPoint?.netCollected ?? 0)
     : null;
-  const quickActionIds = new Set(["quick-billing", "appointments", "revenues", "expenses"]);
-  const quickActions = navigationGroups.flatMap((group) => group.items).filter((item) => quickActionIds.has(item.id));
+  const navigationItems = navigationGroups.flatMap((group) => group.items);
+  const quickActions = QUICK_ACTIONS.map((action) => {
+    const navigationItem = navigationItems.find((item) => item.id === action.id);
+    return navigationItem ? { ...action, ...navigationItem } : null;
+  }).filter(Boolean);
+  const profitLossAction = navigationItems.find((item) => item.id === "profit-loss")?.onSelect;
   const visibleSummaryStatus = summaryLoadedKey === `${vendorId}:${summaryRetry}` ? summaryStatus : "loading";
   const visibleTrendStatus = trendLoadedKey === `${vendorId}:${trendRetry}` ? trendStatus : "loading";
   const visibleAppointmentsStatus = appointmentsLoadedKey === `${vendorId}:${appointmentsRetry}` ? appointmentsStatus : "loading";
@@ -216,6 +229,7 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
         groups={navigationGroups}
         businessName={businessName}
         logoUrl={logoUrl}
+        onDrawerOpenChange={setDrawerOpen}
       />
       <main className="admin-v2-main">
         <header className="admin-v2-welcome">
@@ -225,6 +239,18 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
           </div>
           <span className="admin-v2-date">{new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}</span>
         </header>
+
+        {active && !drawerOpen ? (
+          <nav className="admin-v2-quick-toolbar" aria-label="Quick Actions">
+            {quickActions.map((item) => (
+              <button type="button" key={item.id} onClick={item.onSelect}>
+                <span className="admin-v2-quick-toolbar-icon"><DashboardNavIcon name={item.icon} /></span>
+                <span className="admin-v2-quick-toolbar-desktop-label">{item.desktopLabel}</span>
+                <span className="admin-v2-quick-toolbar-mobile-label">{item.mobileLabel}</span>
+              </button>
+            ))}
+          </nav>
+        ) : null}
 
         <section className="admin-v2-primary-card" aria-label="Today's net collected">
           <div className="admin-v2-primary-icon"><LuIndianRupee aria-hidden="true" /></div>
@@ -251,6 +277,12 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
           <article><LuIndianRupee aria-hidden="true" /><span>Average Bill Value</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(averageBillValue, (value) => currency.format(value))}</strong></article>
         </section>
 
+        <MonthEndForecastCard
+          active={active}
+          vendorId={vendorId}
+          onViewFullProfitLoss={profitLossAction}
+        />
+
         <section className="admin-v2-panel admin-v2-trend-panel">
           <div className="admin-v2-section-heading">
             <div><span>Revenue trend</span><h2>Last Seven Days Net Collected</h2></div>
@@ -270,16 +302,6 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
           ) : null}
         </section>
 
-        <section className="admin-v2-panel">
-          <div className="admin-v2-section-heading"><div><span>Shortcuts</span><h2>Quick Actions</h2></div></div>
-          <div className="admin-v2-quick-actions">
-            {quickActions.map((item) => (
-              <button type="button" key={item.id} onClick={item.onSelect}>
-                <span><DashboardNavIcon name={item.icon} /></span>{item.label}
-              </button>
-            ))}
-          </div>
-        </section>
       </main>
     </div>
   );

@@ -55,7 +55,7 @@ export function DashboardNavIcon({ name }) {
   return <Icon aria-hidden="true" />;
 }
 
-export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl }) {
+export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl, onDrawerOpenChange }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [failedLogoUrl, setFailedLogoUrl] = useState("");
@@ -64,6 +64,10 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
   const displayBusinessName = String(businessName || "").trim() || "Your Business";
   const normalizedLogoUrl = String(logoUrl || "").trim();
   const showLogo = normalizedLogoUrl && failedLogoUrl !== normalizedLogoUrl;
+  const updateDrawerOpen = (open) => {
+    setDrawerOpen(open);
+    onDrawerOpenChange?.(open);
+  };
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -76,7 +80,10 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") setDrawerOpen(false);
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+        onDrawerOpenChange?.(false);
+      }
       if (event.key !== "Tab") return;
       const drawer = document.getElementById("admin-v2-navigation");
       const focusable = Array.from(drawer?.querySelectorAll("button:not([disabled])") || []);
@@ -98,10 +105,10 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
       window.removeEventListener("keydown", handleKeyDown);
       openButton?.focus();
     };
-  }, [drawerOpen]);
+  }, [drawerOpen, onDrawerOpenChange]);
 
   const navigate = (item) => {
-    setDrawerOpen(false);
+    updateDrawerOpen(false);
     item.onSelect();
   };
 
@@ -114,7 +121,7 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
         aria-label="Open dashboard navigation"
         aria-expanded={drawerOpen}
         aria-controls="admin-v2-navigation"
-        onClick={() => setDrawerOpen(true)}
+        onClick={() => updateDrawerOpen(true)}
       >
         <LuMenu aria-hidden="true" />
         <span>Menu</span>
@@ -125,7 +132,7 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
           type="button"
           className="admin-v2-drawer-backdrop"
           aria-label="Close dashboard navigation"
-          onClick={() => setDrawerOpen(false)}
+          onClick={() => updateDrawerOpen(false)}
         />
       ) : null}
 
@@ -161,7 +168,7 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl 
             type="button"
             className="admin-v2-sidebar-close"
             aria-label="Close dashboard navigation"
-            onClick={() => setDrawerOpen(false)}
+            onClick={() => updateDrawerOpen(false)}
           >
             <LuX aria-hidden="true" />
           </button>

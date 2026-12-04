@@ -166,6 +166,47 @@
 .admin-v2-welcome h1 { font-size: clamp(24px, 4vw, 34px); }
 .admin-v2-date { color: rgba(255, 255, 255, 0.55); font-size: 12px; }
 
+.admin-v2-quick-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid rgba(230, 195, 122, 0.28);
+  border-radius: 14px;
+  background: rgba(13, 13, 13, 0.94);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+}
+.admin-v2-quick-toolbar button {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(230, 195, 122, 0.055);
+  color: #fff0c0;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.admin-v2-quick-toolbar button:hover,
+.admin-v2-quick-toolbar button:focus-visible {
+  border-color: rgba(230, 195, 122, 0.45);
+  background: rgba(230, 195, 122, 0.12);
+  color: #f5d97a;
+  outline: 2px solid #f5d97a;
+  outline-offset: 2px;
+}
+.admin-v2-quick-toolbar-icon { display: grid; flex: 0 0 auto; place-items: center; color: #e6c37a; font-size: 16px; }
+.admin-v2-quick-toolbar-mobile-label { display: none; }
+
 .admin-v2-primary-card {
   position: relative;
   display: grid;
@@ -219,6 +260,57 @@
 .admin-v2-kpi-grid article > strong { color: #fff7df; font-size: clamp(16px, 2.2vw, 21px); overflow-wrap: anywhere; }
 .admin-v2-kpi-grid article > button { justify-self: start; border: 0; background: transparent; color: #f5d97a; font-size: 10px; cursor: pointer; }
 
+.admin-v2-forecast-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(230, 195, 122, 0.2);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(230, 195, 122, 0.07), rgba(255, 255, 255, 0.018) 48%, #0d0d0d);
+}
+.admin-v2-forecast-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-v2-forecast-header > div:first-child > span { color: #d5ad55; font-size: 9px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; }
+.admin-v2-forecast-header h2 { margin: 3px 0 0; color: #fff7df; font-size: 17px; }
+.admin-v2-forecast-actions { display: flex; align-items: center; gap: 7px; }
+.admin-v2-forecast-badge { padding: 5px 8px; border: 1px solid rgba(230, 195, 122, 0.25); border-radius: 999px; color: #f5d97a; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+.admin-v2-forecast-refresh { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid rgba(230, 195, 122, 0.25); border-radius: 9px; background: rgba(230, 195, 122, 0.07); color: #f5d97a; cursor: pointer; }
+.admin-v2-forecast-refresh:disabled { cursor: wait; opacity: 0.5; }
+.admin-v2-forecast-state { margin: 18px 0; color: rgba(255, 255, 255, 0.5); text-align: center; font-size: 12px; }
+.admin-v2-financial-primary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.admin-v2-financial-primary-grid > div { display: grid; min-width: 0; gap: 7px; padding: 13px; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 13px; background: rgba(255, 255, 255, 0.028); }
+.admin-v2-financial-primary-grid span, .admin-v2-financial-cost-grid span, .admin-v2-financial-projection-row span { color: rgba(255, 255, 255, 0.52); font-size: 10px; font-weight: 800; line-height: 1.3; }
+.admin-v2-financial-primary-grid span small { color: rgba(255, 255, 255, 0.38); font-size: 8px; }
+.admin-v2-financial-primary-grid strong { color: #fff7df; font-size: clamp(19px, 2.4vw, 26px); overflow-wrap: anywhere; }
+.admin-v2-financial-primary-grid .current-profit-loss { border-color: rgba(230, 195, 122, 0.22); }
+.admin-v2-financial-primary-grid .current-profit-loss.positive strong, .admin-v2-financial-projection-row .positive strong { color: #86efac; }
+.admin-v2-financial-primary-grid .current-profit-loss.negative strong, .admin-v2-financial-projection-row .negative strong { color: #fca5a5; }
+.admin-v2-financial-primary-grid .current-profit-loss.neutral strong, .admin-v2-financial-projection-row .neutral strong { color: #f5d97a; }
+.admin-v2-financial-cost-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.admin-v2-financial-cost-grid > div { display: grid; min-width: 0; gap: 4px; padding: 9px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.022); }
+.admin-v2-financial-cost-grid strong { color: #fff7df; font-size: 12px; overflow-wrap: anywhere; }
+.admin-v2-financial-projection-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 10px 12px; border: 1px solid rgba(230, 195, 122, 0.12); border-radius: 11px; background: rgba(230, 195, 122, 0.035); }
+.admin-v2-financial-projection-row > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.admin-v2-financial-projection-row strong { color: #fff7df; font-size: 13px; overflow-wrap: anywhere; }
+.admin-v2-financial-projection-row > small { grid-column: 1 / -1; color: rgba(255, 255, 255, 0.35); font-size: 8px; }
+.admin-v2-forecast-period { margin: -3px 0 0; color: rgba(255, 255, 255, 0.42); font-size: 9px; }
+.admin-v2-forecast-volatility { display: flex; align-items: center; gap: 7px; margin: 0; color: #f6c66a; font-size: 10px; line-height: 1.4; }
+.admin-v2-forecast-details { border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.admin-v2-forecast-details summary { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0; color: rgba(255, 255, 255, 0.65); font-size: 11px; font-weight: 800; cursor: pointer; list-style: none; }
+.admin-v2-forecast-details summary::-webkit-details-marker { display: none; }
+.admin-v2-forecast-details[open] summary svg { transform: rotate(180deg); }
+.admin-v2-forecast-details > div { display: grid; gap: 7px; padding-top: 10px; }
+.admin-v2-forecast-details p { display: flex; justify-content: space-between; gap: 12px; margin: 0; color: rgba(255, 255, 255, 0.5); font-size: 10px; }
+.admin-v2-forecast-details p strong { color: #fff7df; }
+.admin-v2-forecast-details small { color: rgba(255, 255, 255, 0.38); font-size: 9px; line-height: 1.45; }
+.admin-v2-forecast-details ul, .admin-v2-forecast-unavailable ul { margin: 0; padding-left: 17px; color: #f6c66a; font-size: 10px; }
+.admin-v2-forecast-footer { display: flex; justify-content: flex-end; }
+.admin-v2-forecast-link { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: #f5d97a; font-size: 10px; font-weight: 900; cursor: pointer; }
+.admin-v2-forecast-unavailable { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding: 12px; border: 1px dashed rgba(245, 158, 11, 0.35); border-radius: 12px; background: rgba(120, 53, 15, 0.12); color: #f6c66a; }
+.admin-v2-forecast-unavailable > svg { margin-top: 2px; }
+.admin-v2-forecast-unavailable strong { color: #fff7df; font-size: 12px; }
+.admin-v2-forecast-unavailable p { margin: 3px 0 8px; color: rgba(255, 255, 255, 0.58); font-size: 10px; line-height: 1.45; }
+
 .admin-v2-panel { min-width: 0; padding: 16px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: #101010; }
 .admin-v2-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .admin-v2-section-heading h2 { font-size: 17px; }
@@ -226,24 +318,6 @@
 .admin-v2-panel-state.error { color: #fca5a5; }
 .admin-v2-trend-panel .revenue-trend-shell { border-color: rgba(230, 195, 122, 0.12); background: #0b0b0b; }
 .admin-v2-trend-panel .revenue-trend-scroll { max-width: 100%; }
-
-.admin-v2-quick-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.admin-v2-quick-actions button {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px;
-  border: 1px solid rgba(230, 195, 122, 0.2);
-  border-radius: 13px;
-  background: rgba(230, 195, 122, 0.06);
-  color: #fff0c0;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-}
-.admin-v2-quick-actions button:hover { border-color: rgba(230, 195, 122, 0.48); background: rgba(230, 195, 122, 0.11); }
 
 @media (max-width: 800px) {
   .dashboard-version-switcher { width: 100%; }
@@ -271,8 +345,23 @@
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-group h2 { display: block; }
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-label { display: inline; }
   .admin-v2-sidebar-host.collapsed .admin-v2-nav-group button { justify-content: flex-start; padding-inline: 10px; }
+  .admin-v2-main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .admin-v2-quick-toolbar {
+    position: fixed;
+    inset: auto max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    z-index: 10020;
+    gap: 3px;
+    padding: 5px;
+    border-radius: 15px;
+  }
+  .admin-v2-quick-toolbar button { min-height: 50px; flex-direction: column; gap: 3px; padding: 5px 2px; font-size: 9px; }
+  .admin-v2-quick-toolbar-icon { font-size: 17px; }
+  .admin-v2-quick-toolbar-desktop-label { display: none; }
+  .admin-v2-quick-toolbar-mobile-label { display: inline; overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
   .admin-v2-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .admin-v2-quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-v2-financial-primary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-v2-financial-primary-grid .current-profit-loss { grid-column: 1 / -1; }
+  .admin-v2-financial-cost-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 480px) {
@@ -282,6 +371,11 @@
   .admin-v2-primary-card .admin-v2-retry { grid-column: 2; justify-self: start; }
   .admin-v2-kpi-grid { gap: 7px; }
   .admin-v2-kpi-grid article { min-height: 94px; padding: 11px; }
+  .admin-v2-forecast-card { padding: 12px; }
+  .admin-v2-forecast-header { align-items: flex-start; }
+  .admin-v2-financial-primary-grid > div { padding: 10px; }
+  .admin-v2-financial-projection-row { grid-template-columns: 1fr; }
+  .admin-v2-financial-projection-row > small { grid-column: auto; }
   .admin-v2-panel { padding: 12px; }
   .admin-v2-trend-panel .revenue-trend-toolbar { align-items: flex-start; flex-direction: column; }
 }
