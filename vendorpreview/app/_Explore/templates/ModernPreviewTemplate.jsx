@@ -8,7 +8,7 @@ import {
   buildVendorPreviewAnalyticsPayload,
   trackVendorPreviewEvent,
 } from "../../utils/siteAnalytics";
-import { openAdminDashboard, openAdminMenu } from "../../utils/adminQuickActions";
+import { openAdminDashboard } from "../../utils/adminQuickActions";
 import { createEnquirySubmissionKey } from "../../utils/enquiryFlow";
 import "./ModernPreviewTemplate.css";
 
@@ -1168,7 +1168,6 @@ export default function ModernPreviewTemplate({
   const [galleryStartIndex, setGalleryStartIndex] = useState(0);
   const [heroFitByImage, setHeroFitByImage] = useState({});
   const [hasVendorSession, setHasVendorSession] = useState(false);
-  const [showAdminMenu, setShowAdminMenu] = useState(false);
   const [selectedInquiryInterest, setSelectedInquiryInterest] = useState("");
   const [dynamicInquiryValues, setDynamicInquiryValues] = useState({});
   const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false);
@@ -1984,37 +1983,9 @@ export default function ModernPreviewTemplate({
           </a>
         </nav>
 
-        <div className="modern-admin-menu">
-          <button
-            type="button"
-            className="modern-admin-btn"
-            onClick={() => setShowAdminMenu((current) => !current)}
-          >
-            Admin
-          </button>
-          {showAdminMenu ? (
-            <div className="modern-admin-dropdown">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAdminMenu(false);
-                  openAdminMenu();
-                }}
-              >
-                Billing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAdminMenu(false);
-                  openAdminDashboard();
-                }}
-              >
-                Dashboard
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <button type="button" className="modern-admin-btn" onClick={openAdminDashboard}>
+          Admin
+        </button>
 
         {!hasVendorSession ? (
           <button type="button" className="modern-book-btn" onClick={goToQuickInquiry}>
@@ -2086,39 +2057,16 @@ export default function ModernPreviewTemplate({
             </button>
           ) : null}
 
-          <div className="modern-mobile-admin-menu">
-            <button
-              type="button"
-              className="modern-mobile-menu-book modern-mobile-menu-admin"
-              onClick={() => setShowAdminMenu((current) => !current)}
-            >
-              Admin
-            </button>
-            {showAdminMenu ? (
-              <div className="modern-admin-dropdown modern-admin-dropdown-mobile">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminMenu(false);
-                    setMobileMenuOpen(false);
-                    openAdminMenu();
-                  }}
-                >
-                  Billing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminMenu(false);
-                    setMobileMenuOpen(false);
-                    openAdminDashboard();
-                  }}
-                >
-                  Dashboard
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            className="modern-mobile-menu-book modern-mobile-menu-admin"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openAdminDashboard();
+            }}
+          >
+            Admin
+          </button>
 
           {hasVendorSession ? (
             <button

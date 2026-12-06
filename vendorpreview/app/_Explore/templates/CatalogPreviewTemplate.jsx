@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../../../config";
-import { openAdminDashboard, openAdminMenu } from "../../utils/adminQuickActions";
+import { openAdminDashboard } from "../../utils/adminQuickActions";
 import "./CatalogPreviewTemplate.css";
 
 const DEFAULT_NAV = [
@@ -405,7 +405,6 @@ export default function CatalogPreviewTemplate({
   const [activeSectionName, setActiveSectionName] = useState("");
   const [activeCardId, setActiveCardId] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showAdminMenu, setShowAdminMenu] = useState(false);
 
   const navItems = useMemo(() => {
     const webMenu = Array.isArray(category?.webMenu) ? category.webMenu : [];
@@ -607,48 +606,14 @@ export default function CatalogPreviewTemplate({
           </a>
         </nav>
 
-        <div className="catalog-admin-menu">
-          <button
-            type="button"
-            className="catalog-admin-btn"
-            onClick={() => setShowAdminMenu((current) => !current)}
-          >
-            Admin
+        <button type="button" className="catalog-admin-btn" onClick={openAdminDashboard}>
+          Admin
+        </button>
+        {hasVendorSession ? (
+          <button type="button" className="catalog-admin-btn" onClick={onLogout}>
+            Logout
           </button>
-          {showAdminMenu ? (
-            <div className="catalog-admin-dropdown">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAdminMenu(false);
-                  openAdminMenu();
-                }}
-              >
-                Billing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAdminMenu(false);
-                  openAdminDashboard();
-                }}
-              >
-                Dashboard
-              </button>
-              {hasVendorSession ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminMenu(false);
-                    onLogout?.();
-                  }}
-                >
-                  Logout
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        ) : null}
 
         {!hasVendorSession ? (
           <button
@@ -694,51 +659,28 @@ export default function CatalogPreviewTemplate({
           >
             My Bills & Rewards
           </a>
-          <div className="catalog-mobile-admin-menu">
+          <button
+            type="button"
+            className="catalog-book-btn catalog-book-btn-secondary"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openAdminDashboard();
+            }}
+          >
+            Admin
+          </button>
+          {hasVendorSession ? (
             <button
               type="button"
               className="catalog-book-btn catalog-book-btn-secondary"
-              onClick={() => setShowAdminMenu((current) => !current)}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout?.();
+              }}
             >
-              Admin
+              Logout
             </button>
-            {showAdminMenu ? (
-              <div className="catalog-admin-dropdown catalog-admin-dropdown-mobile">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminMenu(false);
-                    setMobileMenuOpen(false);
-                    openAdminMenu();
-                  }}
-                >
-                  Billing
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminMenu(false);
-                    setMobileMenuOpen(false);
-                    openAdminDashboard();
-                  }}
-                >
-                  Dashboard
-                </button>
-                {hasVendorSession ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminMenu(false);
-                      setMobileMenuOpen(false);
-                      onLogout?.();
-                    }}
-                  >
-                    Logout
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       ) : null}
 

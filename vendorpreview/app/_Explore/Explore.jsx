@@ -30,11 +30,6 @@ import InventoryDashboard from "../components/dashboard/InventoryDashboard";
 import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
 import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
 import AdminDashboardV2 from "../components/dashboard/AdminDashboardV2.jsx";
-import DashboardVersionSwitcher from "../components/dashboard/DashboardVersionSwitcher.jsx";
-import {
-  getDashboardVariantStorageKey,
-  normalizeDashboardVariant,
-} from "../components/dashboard/dashboardV2Utils.mjs";
 import GstReports from "../components/dashboard/GstReports";
 import AppointmentCalendar, { TodayAppointmentsWidget } from "../components/dashboard/AppointmentCalendar";
 import { useSearchParams } from "next/navigation";
@@ -1545,6 +1540,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       }
     });
 
+    pendingLoginDestinationRef.current = null;
     setPendingLoginDestination(null);
     setPendingAction(null);
     resetBillingState();
@@ -1559,10 +1555,6 @@ function ExploreContent({ onReady, onOpenServices }) {
     return stored || "preview";
   };
   const [viewMode, setViewMode] = useState("preview");
-  const [dashboardPreference, setDashboardPreference] = useState({
-    vendorId: "",
-    variant: "classic",
-  });
   const [appointmentCalendarInitialDate, setAppointmentCalendarInitialDate] = useState("");
   const previousViewModeRef = useRef("preview");
   const quickBillingReturnViewRef = useRef("preview");
@@ -1625,6 +1617,7 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [loginAsAdmin, setLoginAsAdmin] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const [pendingLoginDestination, setPendingLoginDestination] = useState(null);
+  const pendingLoginDestinationRef = useRef(null);
   const [hasActiveVendorSession, setHasActiveVendorSession] = useState(false);
   const [isAdminImpersonationSession, setIsAdminImpersonationSession] = useState(false);
   const [showQuickLoginPasscodeModal, setShowQuickLoginPasscodeModal] = useState(false);
@@ -1675,6 +1668,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (clearPendingAction) {
       setPendingAction(null);
     }
+    pendingLoginDestinationRef.current = null;
     setPendingLoginDestination(null);
   };
 
@@ -2359,6 +2353,7 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const completeVendorLogin = async (data, deviceId) => {
+    const loginDestination = pendingLoginDestinationRef.current || pendingLoginDestination;
     localStorage.setItem("sessionDeviceId", deviceId);
 
     if (data?.token) {
@@ -2373,6 +2368,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     localStorage.removeItem("isAdminLogin");
     window.dispatchEvent(new Event("storage"));
     window.dispatchEvent(new Event("auth-changed"));
+    setHasActiveVendorSession(true);
 
     setShowVendorLogin(false);
     setShowVendorOtp(false);
@@ -2386,14 +2382,13 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (pendingAction === "GENERATE_BILL") {
       await handleGenerateBill();
       setPendingAction(null);
-      setPendingLoginDestination(null);
-    } else if (pendingLoginDestination === "menu") {
+    } else if (loginDestination === "menu") {
       enterVendorBilling();
-      setPendingLoginDestination(null);
     } else {
       persistViewMode("new-dashboard");
-      setPendingLoginDestination(null);
     }
+    pendingLoginDestinationRef.current = null;
+    setPendingLoginDestination(null);
   };
 
   const handleVendorLogin = () => {
@@ -2751,30 +2746,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     vendorInfo?._id ||
     vendorInfo?.vendor?._id ||
     null;
-  const dashboardVariant = dashboardPreference.vendorId === String(vendorId || "")
-    ? dashboardPreference.variant
-    : "classic";
-
-  useEffect(() => {
-    let cancelled = false;
-    const storedVariant = typeof window !== "undefined" && vendorId
-      ? normalizeDashboardVariant(localStorage.getItem(getDashboardVariantStorageKey(vendorId)))
-      : "classic";
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setDashboardPreference({ vendorId: String(vendorId || ""), variant: storedVariant });
-      }
-    });
-    return () => { cancelled = true; };
-  }, [vendorId]);
-
-  const selectDashboardVariant = (variant) => {
-    const normalizedVariant = normalizeDashboardVariant(variant);
-    setDashboardPreference({ vendorId: String(vendorId || ""), variant: normalizedVariant });
-    if (typeof window !== "undefined" && vendorId) {
-      localStorage.setItem(getDashboardVariantStorageKey(vendorId), normalizedVariant);
-    }
-  };
+  const dashboardVariant = "v2";
   const inventoryConsumptionPreviewKey = useMemo(
     () => createInventoryConsumptionPreviewKey(cartItems),
     [cartItems]
@@ -5526,6 +5498,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     if (!vendorToken) {
       setPendingAction(null);
+      pendingLoginDestinationRef.current = "menu";
       setPendingLoginDestination("menu");
       setLoginAsAdmin(false);
       setShowAdminPasscode(false);
@@ -5545,6 +5518,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     if (storedVendorId !== String(vendorId)) {
       setPendingAction(null);
+      pendingLoginDestinationRef.current = "menu";
       setPendingLoginDestination("menu");
       setLoginAsAdmin(false);
       setShowAdminPasscode(false);
@@ -5557,6 +5531,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       return;
     }
 
+    pendingLoginDestinationRef.current = null;
     setPendingLoginDestination(null);
     enterVendorBilling();
   };
@@ -5570,6 +5545,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     if (!vendorToken) {
       setPendingAction(null);
+      pendingLoginDestinationRef.current = "dashboard";
       setPendingLoginDestination("dashboard");
       setLoginAsAdmin(false);
       setShowAdminPasscode(false);
@@ -5589,6 +5565,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     if (storedVendorId !== String(vendorId)) {
       setPendingAction(null);
+      pendingLoginDestinationRef.current = "dashboard";
       setPendingLoginDestination("dashboard");
       setLoginAsAdmin(false);
       setShowAdminPasscode(false);
@@ -5601,6 +5578,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       return;
     }
 
+    pendingLoginDestinationRef.current = null;
     setPendingLoginDestination(null);
     setViewMode("new-dashboard");
   };
@@ -6781,11 +6759,7 @@ function ExploreContent({ onReady, onOpenServices }) {
           onIncreaseQty={increaseQty}
           onDecreaseQty={decreaseQty}
           onClearCart={clearCart}
-          showAdminMenu={showOptions}
-          onToggleAdminMenu={() => setShowOptions((prev) => !prev)}
-          onOpenAdminMenu={openQuickActionMenu}
-          onOpenAdminDashboard={openQuickActionDashboard}
-          onOpenAdmin={() => setShowOptions((prev) => !prev)}
+          onOpenAdmin={openQuickActionDashboard}
           hasVendorSession={hasActiveVendorSession}
           onLogout={vendorLogout}
         />
@@ -8394,10 +8368,6 @@ function ExploreContent({ onReady, onOpenServices }) {
         <div className="new-dashboard-overlay">
           <div className="new-dashboard-shell">
             {renderDashboardHeader("Dashboard", () => setViewMode("preview"))}
-            <DashboardVersionSwitcher
-              value={dashboardVariant}
-              onChange={selectDashboardVariant}
-            />
             {quickLoginPasscodeNotice && (
               <div className="quick-login-passcode-notice">
                 {quickLoginPasscodeNotice}
@@ -8564,9 +8534,9 @@ function ExploreContent({ onReady, onOpenServices }) {
               ))}
             </div>
             ) : null}
-            <div hidden={dashboardVariant !== "v2"}>
+            <div>
               <AdminDashboardV2
-                active={dashboardVariant === "v2"}
+                active
                 vendorId={vendorId}
                 navigationGroups={dashboardNavigationGroups}
                 businessName={vendorInfo?.businessName || vendorInfo?.vendor?.businessName || vendorInfo?.name}

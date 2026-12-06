@@ -17,7 +17,7 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
 
-test("Classic is the safe default and dashboard preferences are vendor scoped", () => {
+test("legacy dashboard preference helpers remain available for rollback", () => {
   assert.equal(normalizeDashboardVariant(undefined), "classic");
   assert.equal(normalizeDashboardVariant("invalid"), "classic");
   assert.equal(normalizeDashboardVariant("classic"), "classic");
@@ -70,7 +70,7 @@ test("V2 uses only approved authenticated APIs and net-collected fields", () => 
   assert.match(component, /if \(!active \|\| !vendorId\) return undefined/);
 });
 
-test("Classic and V2 coexist under the existing dashboard view mode", () => {
+test("V2 is the direct default while Classic implementation remains available for rollback", () => {
   const explore = read("app/_Explore/Explore.jsx");
   const dashboard = read("app/components/dashboard/AdminDashboardV2.jsx");
   const sidebar = read("app/components/dashboard/AdminDashboardV2Sidebar.jsx");
@@ -78,7 +78,7 @@ test("Classic and V2 coexist under the existing dashboard view mode", () => {
   const trend = read("app/components/dashboard/RevenueTrendChart.jsx");
   assert.match(explore, /viewMode === "new-dashboard"/);
   assert.match(explore, /import AdminDashboardV2 from "\.\.\/components\/dashboard\/AdminDashboardV2\.jsx"/);
-  assert.match(explore, /import DashboardVersionSwitcher from "\.\.\/components\/dashboard\/DashboardVersionSwitcher\.jsx"/);
+  assert.doesNotMatch(explore, /import DashboardVersionSwitcher/);
   assert.match(dashboard, /export default function AdminDashboardV2/);
   assert.match(dashboard, /import RevenueTrendChart from "\.\/RevenueTrendChart\.jsx"/);
   assert.match(dashboard, /import AdminDashboardV2Sidebar, \{ DashboardNavIcon \} from "\.\/AdminDashboardV2Sidebar\.jsx"/);
@@ -86,13 +86,74 @@ test("Classic and V2 coexist under the existing dashboard view mode", () => {
   assert.match(sidebar, /export function DashboardNavIcon/);
   assert.match(switcher, /export default function DashboardVersionSwitcher/);
   assert.match(trend, /export default function RevenueTrendChart/);
-  assert.match(explore, /const \[dashboardPreference, setDashboardPreference\] = useState/);
-  assert.match(explore, /dashboardPreference\.vendorId === String\(vendorId \|\| ""\)/);
-  assert.match(explore, /<DashboardVersionSwitcher/);
+  assert.match(explore, /const dashboardVariant = "v2"/);
+  assert.doesNotMatch(explore, /<DashboardVersionSwitcher/);
   assert.match(explore, /dashboardVariant === "classic"/);
   assert.match(explore, /<AdminDashboardV2/);
-  assert.match(explore, /active=\{dashboardVariant === "v2"\}/);
-  assert.match(explore, /getDashboardVariantStorageKey\(vendorId\)/);
+  assert.match(explore, /<AdminDashboardV2[\s\S]*?active/);
+  assert.doesNotMatch(explore, /getDashboardVariantStorageKey\(vendorId\)/);
+});
+
+test("all public Admin entry points open V2 directly without the Billing Dashboard dropdown", () => {
+  const files = [
+    "app/Header/Header.jsx",
+    "app/_Explore/templates/NurseriesPreviewTemplate.jsx",
+    "app/_Explore/templates/PremiumLightPreviewTemplate.jsx",
+    "app/_Explore/templates/CatalogPreviewTemplate.jsx",
+    "app/_Explore/templates/ModernPreviewTemplate.jsx",
+  ];
+
+  for (const file of files) {
+    const source = read(file);
+    assert.match(source, /onClick=\{openAdminDashboard\}/);
+    assert.doesNotMatch(source, /openAdminMenu/);
+    assert.doesNotMatch(source, /showAdminMenu/);
+  }
+
+  const explore = read("app/_Explore/Explore.jsx");
+  const ecommerce = read("app/_Explore/templates/EcommercePreviewTemplate.jsx");
+  assert.match(explore, /onOpenAdmin=\{openQuickActionDashboard\}/);
+  assert.doesNotMatch(ecommerce, /showAdminMenu|onOpenAdminMenu|onOpenAdminDashboard/);
+  assert.match(ecommerce, /className="ecommerce-admin-button" onClick=\{onOpenAdmin\}/);
+});
+
+test("V2 Back and Quick Billing Close retain their existing destinations", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+  assert.match(explore, /renderDashboardHeader\("Dashboard", \(\) => setViewMode\("preview"\)\)/);
+  assert.match(explore, /quickBillingReturnViewRef\.current = viewMode === "new-dashboard" \? "new-dashboard" : "preview"/);
+  assert.match(explore, /persistViewMode\(quickBillingReturnViewRef\.current\)/);
+});
+
+test("Admin authentication preserves and consumes the Dashboard V2 destination", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+
+  assert.match(explore, /const pendingLoginDestinationRef = useRef\(null\)/);
+  assert.match(explore, /pendingLoginDestinationRef\.current = "dashboard";[\s\S]*?setPendingLoginDestination\("dashboard"\);[\s\S]*?setShowVendorLogin\(true\)/);
+  assert.match(explore, /const loginDestination = pendingLoginDestinationRef\.current \|\| pendingLoginDestination/);
+  assert.match(explore, /window\.dispatchEvent\(new Event\("auth-changed"\)\);[\s\S]*?setHasActiveVendorSession\(true\)/);
+  assert.match(explore, /loginDestination === "menu"[\s\S]*?enterVendorBilling\(\)[\s\S]*?else \{[\s\S]*?persistViewMode\("new-dashboard"\)/);
+  assert.match(explore, /loginWithVendorPasscode[\s\S]*?await completeVendorLogin\(data, deviceId\)/);
+  assert.match(explore, /verifyVendorOtp[\s\S]*?await completeVendorLogin\(data, deviceId\)/);
+  assert.match(explore, /resetVendorLoginState[\s\S]*?pendingLoginDestinationRef\.current = null;[\s\S]*?setPendingLoginDestination\(null\)/);
+  assert.match(explore, /vendorLogout[\s\S]*?pendingLoginDestinationRef\.current = null;[\s\S]*?setPendingLoginDestination\(null\)/);
+});
+
+test("failed vendor authentication cannot enter the dashboard completion path", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+  assert.match(explore, /if \(!res\.ok \|\| data\?\.success === false\) \{[\s\S]*?setVendorPasscodeError[\s\S]*?return;[\s\S]*?\}[\s\S]*?await completeVendorLogin/);
+  assert.match(explore, /if \(!res\.ok \|\| data\?\.success === false\) \{[\s\S]*?alert\(data\?\.message \|\| "Something went wrong"\);[\s\S]*?return;[\s\S]*?\}[\s\S]*?const alreadyVerified/);
+});
+
+test("V2 typography raises small labels without changing prominent heading sizes", () => {
+  const css = read("app/components/dashboard/AdminDashboardV2.css");
+  assert.match(css, /admin-v2-business-copy strong[\s\S]*?font-size: 14px/);
+  assert.match(css, /admin-v2-nav-group h2[\s\S]*?font-size: 10px/);
+  assert.match(css, /admin-v2-nav-group button[\s\S]*?font-size: 13px/);
+  assert.match(css, /admin-v2-quick-toolbar button[\s\S]*?font-size: 12px/);
+  assert.match(css, /admin-v2-kpi-grid article > span[^\n]*font-size: 12px/);
+  assert.match(css, /admin-v2-financial-cost-grid strong[^\n]*font-size: 13px/);
+  assert.match(css, /admin-v2-welcome h1 \{ font-size: clamp\(24px, 4vw, 34px\); \}/);
+  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?admin-v2-quick-toolbar button[^\n]*font-size: 10px/);
 });
 
 test("dashboard component resolution has one unambiguous JavaScript module", () => {

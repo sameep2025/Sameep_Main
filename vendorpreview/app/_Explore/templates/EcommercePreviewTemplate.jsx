@@ -537,10 +537,6 @@ export default function EcommercePreviewTemplate({
   onDecreaseQty,
   onClearCart,
   onOpenAdmin,
-  showAdminMenu,
-  onToggleAdminMenu,
-  onOpenAdminMenu,
-  onOpenAdminDashboard,
   hasVendorSession = false,
   onLogout,
 }) {
@@ -870,36 +866,14 @@ export default function EcommercePreviewTemplate({
             My Bills & Rewards
           </a>
           {typeof onOpenAdmin === "function" ? (
-            <div className="ecommerce-admin-menu">
-              <button
-                type="button"
-                className="ecommerce-admin-button"
-                onClick={onToggleAdminMenu || onOpenAdmin}
-              >
-                Admin
-              </button>
-              {showAdminMenu ? (
-                <div className="ecommerce-admin-dropdown">
-                  <button type="button" onClick={onOpenAdminMenu}>
-                    Billing
-                  </button>
-                  <button type="button" onClick={onOpenAdminDashboard}>
-                    Dashboard
-                  </button>
-                  {hasVendorSession ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onToggleAdminMenu?.();
-                        onLogout?.();
-                      }}
-                    >
-                      Logout
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+            <button type="button" className="ecommerce-admin-button" onClick={onOpenAdmin}>
+              Admin
+            </button>
+          ) : null}
+          {hasVendorSession ? (
+            <button type="button" className="ecommerce-admin-button" onClick={onLogout}>
+              Logout
+            </button>
           ) : null}
         </nav>
       </section>

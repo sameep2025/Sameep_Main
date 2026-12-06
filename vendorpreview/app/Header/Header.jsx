@@ -21,7 +21,6 @@ import {
 } from "../utils/enquiryFlow";
 import {
   openAdminDashboard,
-  openAdminMenu,
 } from "../utils/adminQuickActions";
 import { getYnotBaseUrl } from "../utils/ynotBaseUrl";
 
@@ -55,7 +54,6 @@ export default function Header() {
   const [hasSession, setHasSession] = useState(false);
   const [hasVendorSession, setHasVendorSession] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [showAdminMenu, setShowAdminMenu] = useState(false);
   const showHeaderLogout = hasSession && vendorInfo;
   // --------------------------------------------------
   // 🔹 Load category for Header (fallback-safe)
@@ -286,32 +284,10 @@ if (vendorId) {
                 <button
                   className="header-admin-button"
                   type="button"
-                  onClick={() => setShowAdminMenu((current) => !current)}
+                  onClick={openAdminDashboard}
                 >
                   Admin
                 </button>
-                {showAdminMenu ? (
-                  <div className="header-admin-dropdown">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAdminMenu(false);
-                        openAdminMenu();
-                      }}
-                    >
-                      Billing
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAdminMenu(false);
-                        openAdminDashboard();
-                      }}
-                    >
-                      Dashboard
-                    </button>
-                  </div>
-                ) : null}
               </li>
 
               {!hasVendorSession ? (

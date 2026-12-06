@@ -5,7 +5,7 @@ import { API_BASE_URL } from "../../../config";
 import "./NurseriesPreviewTemplate.css";
 import ContactSection from "../../Contact/Contact";
 import { ENQUIRY_OPEN_EVENT } from "../../utils/enquiryFlow";
-import { openAdminDashboard, openAdminMenu } from "../../utils/adminQuickActions";
+import { openAdminDashboard } from "../../utils/adminQuickActions";
 import { getYnotBaseUrl } from "../../utils/ynotBaseUrl";
 
 function formatCurrency(value) {
@@ -601,7 +601,6 @@ export default function NurseriesPreviewTemplate({
   const [heroImageIndex, setHeroImageIndex] = useState(0);
   const [hierarchySearch, setHierarchySearch] = useState("");
   const [expandedHierarchyKeys, setExpandedHierarchyKeys] = useState([]);
-  const [showAdminMenu, setShowAdminMenu] = useState(false);
 
   const navItems = useMemo(() => {
     const webMenu = Array.isArray(category?.webMenu) ? category.webMenu : [];
@@ -1021,37 +1020,13 @@ export default function NurseriesPreviewTemplate({
                 <span className="nursery-header-action-meta">{phoneNumbers[0]}</span>
               </a>
             ) : null}
-            <div className="nursery-admin-menu">
-              <button
-                type="button"
-                className="nursery-header-action nursery-header-action-secondary"
-                onClick={() => setShowAdminMenu((current) => !current)}
-              >
-                <span className="nursery-header-action-label">Admin</span>
-              </button>
-              {showAdminMenu ? (
-                <div className="nursery-admin-dropdown">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminMenu(false);
-                      openAdminMenu();
-                    }}
-                  >
-                    Billing
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminMenu(false);
-                      openAdminDashboard();
-                    }}
-                  >
-                    Dashboard
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <button
+              type="button"
+              className="nursery-header-action nursery-header-action-secondary"
+              onClick={openAdminDashboard}
+            >
+              <span className="nursery-header-action-label">Admin</span>
+            </button>
             {hasVendorSession ? (
               <button
                 type="button"
@@ -1121,39 +1096,16 @@ export default function NurseriesPreviewTemplate({
                 Logout
               </button>
             ) : null}
-            <div className="nursery-mobile-admin-menu">
-              <button
-                type="button"
-                className="nursery-mobile-menu-logout"
-                onClick={() => setShowAdminMenu((current) => !current)}
-              >
-                Admin
-              </button>
-              {showAdminMenu ? (
-                <div className="nursery-admin-dropdown nursery-admin-dropdown-mobile">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminMenu(false);
-                      setMobileMenuOpen(false);
-                      openAdminMenu();
-                    }}
-                  >
-                    Billing
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAdminMenu(false);
-                      setMobileMenuOpen(false);
-                      openAdminDashboard();
-                    }}
-                  >
-                    Dashboard
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <button
+              type="button"
+              className="nursery-mobile-menu-logout"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openAdminDashboard();
+              }}
+            >
+              Admin
+            </button>
           </div>
         ) : null}
       </header>

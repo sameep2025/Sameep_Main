@@ -19,6 +19,7 @@ import {
   trackVendorPreviewPageView,
 } from "./utils/siteAnalytics";
 import { useRuntimeTeluguPreviewTranslation } from "./utils/runtimeTranslation";
+import { createSessionRevalidationTracker } from "./utils/sessionRevalidation.mjs";
 
 function normalizePreviewTemplateKey(value) {
   const normalized = String(value || "").trim().toLowerCase();
@@ -45,6 +46,10 @@ export default function Home() {
   });
   const [popupAuthCheckComplete, setPopupAuthCheckComplete] = useState(false);
   const [suppressPopupAutoOpen, setSuppressPopupAutoOpen] = useState(false);
+  const sessionRevalidationRef = useRef(null);
+  if (!sessionRevalidationRef.current) {
+    sessionRevalidationRef.current = createSessionRevalidationTracker();
+  }
   const currentVendorId =
     vendorInfo?.vendorId ||
     vendorInfo?._id ||
@@ -79,20 +84,38 @@ export default function Home() {
 
 useEffect(() => {
   let intervalId;
+  let disposed = false;
+  const tracker = sessionRevalidationRef.current;
 
-  const checkSession = async () => {
+  const checkSession = async ({ blocking = false } = {}) => {
     const token = localStorage.getItem("authToken");
+    const request = tracker.begin(token, { blocking });
     const user = localStorage.getItem("userData");
     const parsedUser = user ? JSON.parse(user) : null;
+    const isCurrentRequest = () =>
+      !disposed && tracker.isCurrent(request, localStorage.getItem("authToken"));
+
+    if (request.blocking) {
+      setCheckingSession(true);
+    }
 
     // no session → allow public view
     if (!token) {
+      if (!isCurrentRequest()) return;
+      const sessionEnded = tracker.clearObservedSession();
+      if (sessionEnded) {
+        setSessionAllowed(false);
+        window.dispatchEvent(
+          new CustomEvent("session-expired", { detail: { reason: "token_removed" } })
+        );
+      }
       setSessionAllowed(true);
       setCheckingSession(false);
       return;
     }
 
     if (parsedUser?.isAdmin) {
+      if (!isCurrentRequest()) return;
       setSessionAllowed(true);
       setCheckingSession(false);
       return;
@@ -108,31 +131,40 @@ useEffect(() => {
         }
       );
 
+      if (!isCurrentRequest()) return;
+
       if (res.ok) {
         setSessionAllowed(true);
       } else if (res.status === 401 || res.status === 403) {
         localStorage.removeItem("authToken");
         localStorage.removeItem("userData");
+        tracker.clearObservedSession();
         setSessionAllowed(false);
+        window.dispatchEvent(
+          new CustomEvent("session-expired", { detail: { reason: "invalid" } })
+        );
       } else {
         setSessionAllowed(Boolean(localStorage.getItem("authToken")));
       }
     } catch {
-      setSessionAllowed(Boolean(localStorage.getItem("authToken")));
+      if (isCurrentRequest()) {
+        setSessionAllowed(Boolean(localStorage.getItem("authToken")));
+      }
     } finally {
-      setCheckingSession(false);
+      if (isCurrentRequest()) {
+        setCheckingSession(false);
+      }
     }
   };
 
   // 🔁 1. Run immediately on load
-  checkSession();
+  checkSession({ blocking: true });
 
   // 🔁 2. Run every 10 seconds
-  intervalId = setInterval(checkSession, 10_000);
+  intervalId = setInterval(() => checkSession(), 10_000);
 
   // 🔁 3. Run after login/logout
   const onStorage = () => {
-    setCheckingSession(true);
     checkSession();
   };
 
@@ -140,6 +172,8 @@ useEffect(() => {
 
   // 🧹 cleanup
   return () => {
+    disposed = true;
+    tracker.invalidate();
     clearInterval(intervalId);
     window.removeEventListener("storage", onStorage);
   };
