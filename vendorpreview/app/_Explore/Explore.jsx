@@ -1563,6 +1563,7 @@ function ExploreContent({ onReady, onOpenServices }) {
   });
   const [appointmentCalendarInitialDate, setAppointmentCalendarInitialDate] = useState("");
   const previousViewModeRef = useRef("preview");
+  const quickBillingReturnViewRef = useRef("preview");
 
   useEffect(() => {
     const stored = localStorage.getItem("viewMode");
@@ -5222,6 +5223,9 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const enterVendorBilling = () => {
+    if (viewMode !== "menu") {
+      quickBillingReturnViewRef.current = viewMode === "new-dashboard" ? "new-dashboard" : "preview";
+    }
     if (previousViewModeRef.current !== "menu") {
       resetBillingState({ nextCartOrigin: CART_ORIGIN_BILLING });
       previousViewModeRef.current = "menu";
@@ -7084,7 +7088,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                     type="button"
                     onClick={() => {
                       setMenuSearch("");
-                      setViewMode("preview");
+                      persistViewMode(quickBillingReturnViewRef.current);
                     }}
                   >
                     Close
