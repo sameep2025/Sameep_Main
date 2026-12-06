@@ -608,7 +608,7 @@ export default function CatalogPreviewTemplate({
 
         <button
           type="button"
-          className={`catalog-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          className={`catalog-admin-btn ${!hasVendorSession ? "is-visitor" : ""} ${mobileMenuOpen ? "is-menu-open" : ""}`}
           onClick={openAdminDashboard}
         >
           Admin
@@ -637,6 +637,7 @@ export default function CatalogPreviewTemplate({
           type="button"
           className={`catalog-mobile-toggle ${mobileMenuOpen ? "is-open" : ""}`}
           aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           onClick={() => setMobileMenuOpen((current) => !current)}
         >
           <span />

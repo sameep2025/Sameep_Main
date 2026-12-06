@@ -412,6 +412,7 @@
 }
 
 .modern-mobile-menu-toggle {
+  position: relative;
   width: 46px;
   height: 46px;
   padding: 0;
@@ -420,21 +421,32 @@
   background: rgba(255, 255, 255, 0.84);
   align-items: center;
   justify-content: center;
-  gap: 4px;
   box-shadow: 0 16px 32px rgba(52, 46, 26, 0.08);
 }
 
 .modern-mobile-menu-toggle span {
   display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 18px;
   height: 2px;
   border-radius: 999px;
   background: #171717;
+  transform: translate(-50%, -50%);
   transition: transform 0.22s ease, opacity 0.22s ease;
 }
 
+.modern-mobile-menu-toggle span:nth-child(1) {
+  transform: translate(-50%, calc(-50% - 6px));
+}
+
+.modern-mobile-menu-toggle span:nth-child(3) {
+  transform: translate(-50%, calc(-50% + 6px));
+}
+
 .modern-mobile-menu-toggle.is-open span:nth-child(1) {
-  transform: translateY(6px) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .modern-mobile-menu-toggle.is-open span:nth-child(2) {
@@ -442,7 +454,7 @@
 }
 
 .modern-mobile-menu-toggle.is-open span:nth-child(3) {
-  transform: translateY(-6px) rotate(-45deg);
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 .modern-mobile-menu {
@@ -2258,6 +2270,7 @@
     flex-shrink: 0;
   }
 
+  .modern-admin-btn.is-visitor,
   .modern-admin-btn.is-menu-open,
   .modern-logout-btn.is-menu-open {
     display: none;

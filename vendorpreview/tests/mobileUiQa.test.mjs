@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
 
-test("affected templates hide header Admin actions only while the mobile menu is open", () => {
+test("affected templates show standalone mobile Admin only for authenticated owners with a closed menu", () => {
   const cases = [
     {
       component: "app/_Explore/templates/PremiumLightPreviewTemplate.jsx",
@@ -32,19 +32,32 @@ test("affected templates hide header Admin actions only while the mobile menu is
   for (const item of cases) {
     const component = read(item.component);
     const css = read(item.css);
+    assert.match(component, new RegExp(`${item.actionClass}[\\s\\S]*?!hasVendorSession \\? "is-visitor"`));
     assert.match(component, new RegExp(`${item.actionClass}[\\s\\S]*?mobileMenuOpen \\? "is-menu-open"`));
     assert.match(component, new RegExp(item.menuClass));
+    assert.match(css, new RegExp(`\\.${item.actionClass}\\.is-visitor`));
     assert.match(css, new RegExp(`\\.${item.actionClass}\\.is-menu-open[\\s\\S]*?display: none`));
   }
 
-  const premiumCss = read("app/_Explore/templates/PremiumLightPreviewTemplate.css");
-  assert.match(premiumCss, /premium-light-mobile-toggle\.is-open span:nth-child\(1\)[\s\S]*?rotate\(45deg\)/);
-  assert.match(premiumCss, /premium-light-mobile-toggle\.is-open span:nth-child\(3\)[\s\S]*?rotate\(-45deg\)/);
+  for (const [file, toggleClass] of [
+    ["app/_Explore/templates/PremiumLightPreviewTemplate.css", "premium-light-mobile-toggle"],
+    ["app/_Explore/templates/CatalogPreviewTemplate.css", "catalog-mobile-toggle"],
+    ["app/_Explore/templates/ModernPreviewTemplate.css", "modern-mobile-menu-toggle"],
+    ["app/_Explore/templates/NurseriesPreviewTemplate.css", "nursery-mobile-toggle"],
+  ]) {
+    const css = read(file);
+    assert.match(css, new RegExp(`\\.${toggleClass} \\{[\\s\\S]*?position: relative`));
+    assert.match(css, new RegExp(`\\.${toggleClass} span \\{[\\s\\S]*?position: absolute[\\s\\S]*?top: 50%[\\s\\S]*?left: 50%`));
+    assert.match(css, new RegExp(`${toggleClass}\\.is-open span:nth-child\\(1\\)[\\s\\S]*?translate\\(-50%, -50%\\) rotate\\(45deg\\)`));
+    assert.match(css, new RegExp(`${toggleClass}\\.is-open span:nth-child\\(3\\)[\\s\\S]*?translate\\(-50%, -50%\\) rotate\\(-45deg\\)`));
+  }
 });
 
 test("templates that already avoid duplicate mobile actions remain unchanged", () => {
+  const classic = read("app/Header/Header.jsx");
   const nurseryCss = read("app/_Explore/templates/NurseriesPreviewTemplate.css");
   const ecommerce = read("app/_Explore/templates/EcommercePreviewTemplate.jsx");
+  assert.match(classic, /collapse navbar-collapse[\s\S]*?header-admin-menu/);
   assert.match(nurseryCss, /@media \(max-width: 820px\)[\s\S]*?\.nursery-header-actions \{[\s\S]*?display: none/);
   assert.doesNotMatch(ecommerce, /mobileMenuOpen/);
 });

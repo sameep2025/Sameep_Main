@@ -805,6 +805,9 @@
 }
 
 .nursery-mobile-toggle {
+  position: relative;
+  width: 44px;
+  height: 44px;
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -812,17 +815,29 @@
 }
 
 .nursery-mobile-toggle span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   background: var(--nursery-mobile-toggle-bar);
   border-radius: 999px;
   display: block;
   height: 2px;
-  margin: 5px 0;
+  margin: 0;
+  transform: translate(-50%, -50%);
   transition: transform 0.2s ease, opacity 0.2s ease;
   width: 24px;
 }
 
+.nursery-mobile-toggle span:nth-child(1) {
+  transform: translate(-50%, calc(-50% - 7px));
+}
+
+.nursery-mobile-toggle span:nth-child(3) {
+  transform: translate(-50%, calc(-50% + 7px));
+}
+
 .nursery-mobile-toggle.is-open span:nth-child(1) {
-  transform: translateY(7px) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .nursery-mobile-toggle.is-open span:nth-child(2) {
@@ -830,7 +845,7 @@
 }
 
 .nursery-mobile-toggle.is-open span:nth-child(3) {
-  transform: translateY(-7px) rotate(-45deg);
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 .nursery-mobile-menu {

@@ -1985,7 +1985,7 @@ export default function ModernPreviewTemplate({
 
         <button
           type="button"
-          className={`modern-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          className={`modern-admin-btn ${!hasVendorSession ? "is-visitor" : ""} ${mobileMenuOpen ? "is-menu-open" : ""}`}
           onClick={openAdminDashboard}
         >
           Admin

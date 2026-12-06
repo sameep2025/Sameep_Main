@@ -679,7 +679,7 @@ export default function PremiumLightPreviewTemplate({
 
         <button
           type="button"
-          className={`premium-light-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          className={`premium-light-admin-btn ${!hasVendorSession ? "is-visitor" : ""} ${mobileMenuOpen ? "is-menu-open" : ""}`}
           onClick={openAdminDashboard}
         >
           Admin
@@ -708,6 +708,7 @@ export default function PremiumLightPreviewTemplate({
           type="button"
           className={`premium-light-mobile-toggle ${mobileMenuOpen ? "is-open" : ""}`}
           aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           onClick={() => setMobileMenuOpen((current) => !current)}
         >
           <span />
