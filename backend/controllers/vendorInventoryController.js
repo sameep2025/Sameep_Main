@@ -27,6 +27,7 @@ const {
   inventoryReportToCsv,
   loadInventoryReport,
 } = require("../services/inventoryReportService");
+const { istCalendarStartToUtc } = require("../services/revenueReportingTimezone");
 
 const MAX_PAGE_SIZE = 100;
 const PRODUCT_FIELDS = [
@@ -1019,19 +1020,39 @@ async function recordUsage(req, res) {
   }
 }
 
+function parseHistoryCalendarDate(value, field) {
+  const textValue = String(value || "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(textValue);
+  if (!match) {
+    throw new InventoryApiError(`${field} date must use YYYY-MM-DD`, `invalid_${field}_date`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const calendarDate = new Date(Date.UTC(year, month, day));
+  if (
+    calendarDate.getUTCFullYear() !== year ||
+    calendarDate.getUTCMonth() !== month ||
+    calendarDate.getUTCDate() !== day
+  ) {
+    throw new InventoryApiError(`${field} date is invalid`, `invalid_${field}_date`);
+  }
+  return { year, month, day, calendarTime: calendarDate.getTime() };
+}
+
 function dateFilter(query) {
   const filter = {};
+  let fromParts = null;
+  let toParts = null;
   if (query.from) {
-    const from = new Date(query.from);
-    if (Number.isNaN(from.getTime())) throw new InventoryApiError("from date is invalid", "invalid_from_date");
-    filter.$gte = from;
+    fromParts = parseHistoryCalendarDate(query.from, "from");
+    filter.$gte = istCalendarStartToUtc(fromParts);
   }
   if (query.to) {
-    const to = new Date(query.to);
-    if (Number.isNaN(to.getTime())) throw new InventoryApiError("to date is invalid", "invalid_to_date");
-    filter.$lte = to;
+    toParts = parseHistoryCalendarDate(query.to, "to");
+    filter.$lt = istCalendarStartToUtc({ ...toParts, day: toParts.day + 1 });
   }
-  if (filter.$gte && filter.$lte && filter.$gte > filter.$lte) {
+  if (fromParts && toParts && fromParts.calendarTime > toParts.calendarTime) {
     throw new InventoryApiError("from date must be before to date", "invalid_date_range");
   }
   return Object.keys(filter).length ? filter : null;
@@ -1109,7 +1130,9 @@ module.exports = {
   updateProduct,
   updateMapping,
   _private: {
+    dateFilter,
     dualUnit,
+    parseHistoryCalendarDate,
     productPayload,
     serializeMovement,
     serializeProduct,

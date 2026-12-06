@@ -13,6 +13,10 @@ const menuCssSource = fs.readFileSync(
   path.join(vendorPreviewRoot, "app", "_Explore", "ExploreInline.css"),
   "utf8"
 );
+const searchNormalizationSource = fs.readFileSync(
+  path.join(vendorPreviewRoot, "app", "utils", "searchNormalization.mjs"),
+  "utf8"
+);
 
 function extractFunction(source, functionName) {
   const start = source.indexOf(`function ${functionName}`);
@@ -42,7 +46,9 @@ const helperNames = [
 ];
 const helperContext = { module: { exports: {} } };
 vm.runInNewContext(
-  `${helperNames.map((name) => extractFunction(exploreSource, name)).join("\n")}\n` +
+  `${extractFunction(searchNormalizationSource, "normalizeSearchText")}\n` +
+    `${extractFunction(searchNormalizationSource, "matchesSearchText")}\n` +
+    `${helperNames.map((name) => extractFunction(exploreSource, name)).join("\n")}\n` +
     `module.exports = { ${helperNames.join(", ")} };`,
   helperContext
 );
@@ -297,6 +303,14 @@ test("duplicate service names remain separate and searchable across categories",
   assert.notEqual(results[0].categoryKey, results[1].categoryKey);
   assert.deepEqual(Array.from(results, (entry) => entry.categoryPath), ["Hair", "Nails"]);
   assert.equal(filterQuickBillingServices(index, "nails")[0].serviceName, "Spa");
+});
+
+test("Quick Billing search normalizes repeated whitespace and Unicode width", () => {
+  const index = buildQuickBillingServiceIndex([
+    service("pumpkin", "Ｐｕｍｐｋｉｎ   Peel", 900),
+  ]);
+  assert.equal(filterQuickBillingServices(index, "  PUMPKIN peel  ").length, 1);
+  assert.equal(filterQuickBillingServices(index, "pumpkin scrub").length, 0);
 });
 
 test("flat index exactly matches terminal priced nodes used by existing Add rows", () => {

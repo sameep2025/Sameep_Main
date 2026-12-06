@@ -56,6 +56,20 @@ function line(overrides = {}) {
   };
 }
 
+function retailLine(overrides = {}) {
+  return line({
+    itemSource: "inventory_product",
+    name: "Botosmart Hair Treatment",
+    itemType: "PRODUCT",
+    sac: "",
+    hsn: "3305",
+    gstRateBps: 300,
+    unitPricePaise: 1950000,
+    grossAmountPaise: 1950000,
+    ...overrides,
+  });
+}
+
 function allocation(overrides = {}) {
   return {
     financialYear: "26-27",
@@ -216,6 +230,107 @@ test("inclusive snapshot preserves total while mixed rates and membership discou
     gstInvoiceSnapshot: snapshot,
   }).validateSync();
   assert.equal(validation, undefined);
+});
+
+test("GST-inclusive retail snapshot preserves the 19,500 rupee total at 3 percent GST", () => {
+  const snapshot = buildGstInvoiceSnapshot({
+    settings: settings({ defaultGstRateBps: 300 }),
+    lines: [retailLine()],
+    totalDiscountPaise: 0,
+    loyaltyRedemptionPaise: 0,
+    placeOfSupplyStateCode: "36",
+    issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    allocation: allocation(),
+  });
+
+  assert.equal(snapshot.items[0].itemSource, "inventory_product");
+  assert.equal(snapshot.items[0].itemType, "PRODUCT");
+  assert.equal(snapshot.items[0].hsn, "3305");
+  assert.equal(snapshot.totals.taxableValuePaise, 1893204);
+  assert.equal(snapshot.totals.cgstPaise, 28398);
+  assert.equal(snapshot.totals.sgstPaise, 28398);
+  assert.equal(snapshot.totals.totalGstPaise, 56796);
+  assert.equal(snapshot.totals.invoiceTotalPaise, 1950000);
+  assert.equal(new BillingSession({ vendorId: VENDOR_A, gstInvoiceSnapshot: snapshot }).validateSync(), undefined);
+});
+
+test("retail snapshots preserve classified and classification-pending products", () => {
+  const classified = buildGstInvoiceSnapshot({
+    settings: settings({ defaultGstRateBps: 300 }),
+    lines: [retailLine()],
+    totalDiscountPaise: 0,
+    loyaltyRedemptionPaise: 0,
+    placeOfSupplyStateCode: "36",
+    issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    allocation: allocation(),
+  });
+  const pending = buildGstInvoiceSnapshot({
+    settings: settings({ defaultGstRateBps: 300 }),
+    lines: [retailLine({ hsn: "" })],
+    totalDiscountPaise: 0,
+    loyaltyRedemptionPaise: 0,
+    placeOfSupplyStateCode: "36",
+    issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    allocation: _private.buildNonTaxDocumentAllocation({
+      billingId: "692403a24d4d3a1b6a7f0ae8",
+      issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    }),
+    documentMode: "NON_TAX_INVOICE",
+  });
+
+  assert.equal(classified.complianceWarnings.length, 0);
+  assert.equal(pending.complianceWarnings[0].classificationType, "HSN");
+  assert.equal(new BillingSession({ vendorId: VENDOR_A, gstInvoiceSnapshot: classified }).validateSync(), undefined);
+  assert.equal(new BillingSession({ vendorId: VENDOR_A, gstInvoiceSnapshot: pending }).validateSync(), undefined);
+});
+
+test("mixed service and retail GST snapshots retain both canonical item sources", () => {
+  const snapshot = buildGstInvoiceSnapshot({
+    settings: settings(),
+    lines: [line(), retailLine({ itemId: ITEM_B })],
+    totalDiscountPaise: 0,
+    loyaltyRedemptionPaise: 0,
+    placeOfSupplyStateCode: "36",
+    issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    allocation: allocation(),
+  });
+
+  assert.deepEqual(snapshot.items.map((item) => item.itemSource), [
+    "vendor_menu_node",
+    "inventory_product",
+  ]);
+  assert.equal(new BillingSession({ vendorId: VENDOR_A, gstInvoiceSnapshot: snapshot }).validateSync(), undefined);
+});
+
+test("GST snapshot item sources remain strictly allowlisted", () => {
+  const supportedServiceSources = ["vendor_price_node", "vendor_menu_node", "custom_package"];
+  for (const itemSource of supportedServiceSources) {
+    const snapshot = buildGstInvoiceSnapshot({
+      settings: settings(),
+      lines: [line({ itemSource })],
+      totalDiscountPaise: 0,
+      loyaltyRedemptionPaise: 0,
+      placeOfSupplyStateCode: "36",
+      issueDate: new Date("2026-12-06T06:30:00.000Z"),
+      allocation: allocation(),
+    });
+    assert.equal(new BillingSession({ vendorId: VENDOR_A, gstInvoiceSnapshot: snapshot }).validateSync(), undefined);
+  }
+
+  const unsupported = buildGstInvoiceSnapshot({
+    settings: settings(),
+    lines: [line({ itemSource: "external_product" })],
+    totalDiscountPaise: 0,
+    loyaltyRedemptionPaise: 0,
+    placeOfSupplyStateCode: "36",
+    issueDate: new Date("2026-12-06T06:30:00.000Z"),
+    allocation: allocation(),
+  });
+  const validation = new BillingSession({
+    vendorId: VENDOR_A,
+    gstInvoiceSnapshot: unsupported,
+  }).validateSync();
+  assert.match(validation.errors["gstInvoiceSnapshot.items.0.itemSource"].message, /not a valid enum value/);
 });
 
 test("exclusive snapshot adds GST without changing immutable source settings", () => {

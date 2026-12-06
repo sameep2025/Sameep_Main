@@ -22,7 +22,7 @@ const GstInvoiceLineSchema = new mongoose.Schema(
     itemId: { type: mongoose.Schema.Types.ObjectId, required: true },
     itemSource: {
       type: String,
-      enum: ["vendor_price_node", "vendor_menu_node", "custom_package"],
+      enum: ["vendor_price_node", "vendor_menu_node", "custom_package", "inventory_product"],
       required: true,
     },
     name: { type: String, required: true, trim: true, maxlength: 300 },

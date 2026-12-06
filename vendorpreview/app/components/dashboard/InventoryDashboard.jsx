@@ -427,8 +427,8 @@ function HistoryView({ rows, loading, filters, pagination, products, onFilter, o
       <form className="inventory-filter-grid" onSubmit={(event) => { event.preventDefault(); onFilter(); }}>
         <label><span>Product</span><select value={filters.productId} onChange={(event) => filters.set("productId", event.target.value)}><option value="">All products</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
         <label><span>Movement</span><select value={filters.movementType} onChange={(event) => filters.set("movementType", event.target.value)}><option value="">All movements</option>{Object.entries(MOVEMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label><span>From</span><input type="date" value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
-        <label><span>To</span><input type="date" value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
+        <label><span>From</span><input className="inventory-date-input" type="date" value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
+        <label><span>To</span><input className="inventory-date-input" type="date" value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
         <button className="inventory-button primary" type="submit"><FiSearch /> Apply</button>
       </form>
       {loading ? <div className="inventory-empty">Loading stock history...</div> : rows.length ? (
@@ -731,12 +731,12 @@ export default function InventoryDashboard({ vendorId }) {
           {settings?.status === "DISABLED" ? (
             <section className="inventory-activation-card">
               <div className="inventory-activation-icon"><FiBox /></div>
-              <div><span>START WITH YOUR PRODUCT CATALOG</span><h3>Activate inventory when you are ready</h3><p>Products and manual stock can be managed in YNOT. Service consumption mappings and automatic billing deductions arrive in later stages. Retail sales will be connected to Quick Billing later.</p></div>
+              <div><span>START WITH YOUR PRODUCT CATALOG</span><h3>Activate inventory when you are ready</h3><p>Set up products, stock and service mappings before activation. Automatic service consumption and retail sales deductions begin only after inventory is activated.</p></div>
               <button className="inventory-button primary" disabled={sectionLoading} onClick={() => transitionSettings("activate")}>Activate Inventory</button>
             </section>
           ) : (
             <section className="inventory-status-card">
-              <div><strong>Inventory is {settings.status === "PAUSED" ? "paused" : "active"}</strong><p>{settings.status === "PAUSED" ? "Products, balances and history are preserved. Manual stock operations remain available." : "Manual inventory tracking is ready. Automatic billing deductions are not enabled yet."}</p></div>
+              <div><strong>Inventory is {settings.status === "PAUSED" ? "paused" : "active"}</strong><p>{settings.status === "PAUSED" ? "Products, balances and history are preserved. Manual stock operations remain available, while automatic billing deductions are paused." : "Completed Quick Billing services and retail product sales update stock automatically."}</p></div>
               <button className="inventory-button secondary" disabled={sectionLoading} onClick={() => transitionSettings(settings.status === "PAUSED" ? "resume" : "pause")}>{settings.status === "PAUSED" ? "Resume Inventory" : "Pause Inventory"}</button>
             </section>
           )}
@@ -767,8 +767,6 @@ export default function InventoryDashboard({ vendorId }) {
                 ["Activate Inventory", settings?.status !== "DISABLED"],
                 ["Add your first product", Number(summary?.activeProducts || 0) > 0],
                 ["Enter opening stock or receive stock", Number(summary?.initializedProducts || 0) > 0],
-                ["Configure service consumption mappings", false, "Stage 4"],
-                ["Track stock automatically through billing", false, "Later stage"],
               ].map(([label, done, future]) => <div className={done ? "done" : ""} key={label}><span>{done ? <FiCheckCircle /> : <span className="inventory-step-dot" />}</span><strong>{label}</strong>{future ? <small>{future}</small> : null}</div>)}
             </section>
           ) : <button className="inventory-reopen-checklist" onClick={() => { localStorage.removeItem(checklistKey); setChecklistDismissed(false); }}>Show setup checklist</button>}

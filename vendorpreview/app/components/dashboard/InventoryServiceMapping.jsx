@@ -9,6 +9,7 @@ import {
   collectExpandableIds,
   filterTreeBySearch,
 } from "./selectionTreeUtils.mjs";
+import { getMappingProductSearchState } from "./inventoryProductSearch.mjs";
 
 function serviceKey(service) {
   return `${service.source}:${service.id}`;
@@ -128,6 +129,8 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
   const [servicePickerOpen, setServicePickerOpen] = useState(false);
   const [expandedServiceIds, setExpandedServiceIds] = useState(new Set());
   const [productSearch, setProductSearch] = useState("");
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [highlightedProductIndex, setHighlightedProductIndex] = useState(0);
   const [selectedServiceKey, setSelectedServiceKey] = useState("");
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -170,7 +173,6 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
   }, [vendorId]);
 
   const selectedService = services.find((service) => serviceKey(service) === selectedServiceKey) || null;
-  const activeProducts = useMemo(() => products.filter((product) => product.status === "ACTIVE"), [products]);
   const serviceTree = useMemo(() => buildCategorizedSelectionTree(
     services.map((service) => ({
       key: serviceKey(service),
@@ -186,13 +188,12 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
     () => filterTreeBySearch(serviceTree, serviceSearch),
     [serviceSearch, serviceTree]
   );
-  const filteredProducts = useMemo(() => {
-    const needle = productSearch.trim().toLocaleLowerCase("en-IN");
-    return activeProducts.filter((product) => !needle || `${product.name} ${product.category || ""}`.toLocaleLowerCase("en-IN").includes(needle));
-  }, [activeProducts, productSearch]);
-  const selectedProduct = activeProducts.find((product) => product.id === productId) || null;
-  const activePairKeys = new Set(mappings.filter((mapping) => mapping.status === "ACTIVE").map((mapping) => `${mapping.service.source}:${mapping.service.id}:${mapping.product.id}`));
-  const availableProducts = filteredProducts.filter((product) => !selectedService || !activePairKeys.has(`${selectedService.source}:${selectedService.id}:${product.id}`));
+  const productSearchState = useMemo(
+    () => getMappingProductSearchState({ products, mappings, selectedService, query: productSearch }),
+    [mappings, productSearch, products, selectedService]
+  );
+  const { availableProducts, eligibleProducts } = productSearchState;
+  const selectedProduct = eligibleProducts.find((product) => product.id === productId) || null;
   const groupedMappings = useMemo(() => {
     const groups = new Map();
     mappings.forEach((mapping) => {
@@ -221,10 +222,62 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
   function selectService(service) {
     setSelectedServiceKey(serviceKey(service));
     setProductId("");
+    setProductSearch("");
+    setProductPickerOpen(false);
+    setHighlightedProductIndex(0);
     setQuantity("");
     setValidationError("");
     setServicePickerOpen(false);
   }
+
+  function selectProduct(product) {
+    setProductId(product.id);
+    setProductSearch("");
+    setProductPickerOpen(false);
+    setHighlightedProductIndex(0);
+    setQuantity("");
+    setValidationError("");
+  }
+
+  function clearProductSelection() {
+    setProductId("");
+    setProductSearch("");
+    setProductPickerOpen(false);
+    setHighlightedProductIndex(0);
+    setQuantity("");
+    setValidationError("");
+  }
+
+  function handleProductSearchKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setProductSearch("");
+      setProductPickerOpen(false);
+      setHighlightedProductIndex(0);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+    if (!availableProducts.length) return;
+    event.preventDefault();
+    if (event.key === "Enter") {
+      if (productPickerOpen) selectProduct(availableProducts[highlightedProductIndex] || availableProducts[0]);
+      else setProductPickerOpen(true);
+      return;
+    }
+    setProductPickerOpen(true);
+    setHighlightedProductIndex((current) => {
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      return (current + delta + availableProducts.length) % availableProducts.length;
+    });
+  }
+
+  useEffect(() => {
+    if (!productId) return;
+    if (eligibleProducts.some((product) => product.id === productId)) return;
+    setProductId("");
+    setQuantity("");
+    setValidationError("");
+  }, [eligibleProducts, productId]);
 
   async function addMapping(event) {
     event.preventDefault();
@@ -246,6 +299,7 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
       setProductId("");
       setQuantity("");
       setProductSearch("");
+      setProductPickerOpen(false);
       await loadMappings();
       onNotice("Service mapping added.");
     } catch (error) {
@@ -290,7 +344,7 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
 
   return (
     <section className="inventory-section inventory-mapping-section">
-      <div className="inventory-section-heading"><div><span>PRODUCT CONSUMPTION</span><h3>Service Mapping</h3><p>Set the default product quantity used whenever a service is performed. Stock deductions are not enabled in this stage.</p></div><button type="button" className="inventory-text-button" onClick={() => refresh().catch((error) => onError(error.message))}>Refresh</button></div>
+      <div className="inventory-section-heading"><div><span>PRODUCT CONSUMPTION</span><h3>Service Mapping</h3><p>Set the default product quantity used whenever a service is performed. When inventory is active, completed bills deduct mapped consumption automatically.</p></div><button type="button" className="inventory-text-button" onClick={() => refresh().catch((error) => onError(error.message))}>Refresh</button></div>
       <form className="inventory-mapping-form" onSubmit={addMapping}>
         <div className="inventory-service-selection inventory-field-wide">
           <div className="inventory-service-selection-head">
@@ -316,8 +370,44 @@ export default function InventoryServiceMapping({ vendorId, products, onNotice, 
             </div>
           ) : null}
         </div>
-        <label className="inventory-field"><span>Find Product</span><div className="inventory-input-with-icon"><FiSearch /><input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Search products" /></div></label>
-        <label className="inventory-field"><span>Inventory Product *</span><select value={productId} disabled={!selectedService} onChange={(event) => { setProductId(event.target.value); setQuantity(""); setValidationError(""); }}><option value="">Select product</option>{availableProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+        <div className="inventory-product-selector inventory-field-wide">
+          <label className="inventory-field" htmlFor="inventory-mapping-product-search"><span>Inventory Product *</span></label>
+          {!selectedService ? <div className="inventory-product-selector-guidance">Choose a service before selecting the inventory product it consumes.</div> : <>
+            <div className="inventory-input-with-icon inventory-product-search-input">
+              <FiSearch />
+              <input
+                id="inventory-mapping-product-search"
+                type="search"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="inventory-mapping-product-results"
+                aria-expanded={productPickerOpen}
+                aria-activedescendant={productPickerOpen && availableProducts[highlightedProductIndex] ? `inventory-mapping-product-${availableProducts[highlightedProductIndex].id}` : undefined}
+                value={productSearch}
+                onFocus={() => setProductPickerOpen(true)}
+                onChange={(event) => { setProductSearch(event.target.value); setProductPickerOpen(true); setHighlightedProductIndex(0); }}
+                onKeyDown={handleProductSearchKeyDown}
+                placeholder="Search active products by name or category"
+              />
+              {(productSearch || selectedProduct) ? <button type="button" className="inventory-product-search-clear" onClick={clearProductSelection} aria-label="Clear selected product and search"><FiX /></button> : null}
+            </div>
+            {selectedProduct ? <div className="inventory-selected-product"><div><strong>{selectedProduct.name}</strong><small>{selectedProduct.category || "Uncategorised"} · Base unit: {selectedProduct.baseUnit}</small></div><button type="button" onClick={clearProductSelection}>Change</button></div> : null}
+            {productPickerOpen ? <div className="inventory-product-results" id="inventory-mapping-product-results" role="listbox" aria-label="Available inventory products">
+              <div className="inventory-product-results-count">{availableProducts.length} matching product{availableProducts.length === 1 ? "" : "s"}</div>
+              {productSearchState.normalizedQuery && (productSearchState.archivedMatchCount || productSearchState.alreadyMappedMatchCount) ? <div className="inventory-product-results-notes">{productSearchState.archivedMatchCount ? <span>{productSearchState.archivedMatchCount} archived match{productSearchState.archivedMatchCount === 1 ? "" : "es"} hidden</span> : null}{productSearchState.alreadyMappedMatchCount ? <span>{productSearchState.alreadyMappedMatchCount} already mapped</span> : null}</div> : null}
+              {availableProducts.length ? availableProducts.map((product, index) => <button
+                type="button"
+                role="option"
+                aria-selected={selectedProduct?.id === product.id}
+                id={`inventory-mapping-product-${product.id}`}
+                className={highlightedProductIndex === index ? "highlighted" : ""}
+                key={product.id}
+                onMouseEnter={() => setHighlightedProductIndex(index)}
+                onClick={() => selectProduct(product)}
+              ><span><strong>{product.name}</strong><small>{product.category || "Uncategorised"}</small></span><em>{product.baseUnit}</em></button>) : <div className="inventory-product-no-results"><strong>No available products match this search.</strong>{productSearchState.archivedMatchCount ? <span>{productSearchState.archivedMatchCount} matching archived product{productSearchState.archivedMatchCount === 1 ? " is" : "s are"} unavailable for new mappings.</span> : null}{productSearchState.alreadyMappedMatchCount ? <span>{productSearchState.alreadyMappedMatchCount} matching product{productSearchState.alreadyMappedMatchCount === 1 ? " is" : "s are"} already mapped to this service.</span> : null}{!productSearchState.archivedMatchCount && !productSearchState.alreadyMappedMatchCount ? <span>Try another product name or category.</span> : null}</div>}
+            </div> : null}
+          </>}
+        </div>
         <label className="inventory-field"><span>Default Consumption *</span><div className="inventory-unit-input"><input type="number" inputMode="numeric" min="1" step="1" value={quantity} disabled={!selectedProduct} onChange={(event) => { setQuantity(event.target.value); setValidationError(""); }} /><span>{selectedProduct?.baseUnit || "unit"}</span></div></label>
         <button type="submit" className="inventory-button primary inventory-mapping-add" disabled={saving || !selectedService || !selectedProduct}><FiPlus /> {saving ? "Saving..." : "Add Mapping"}</button>
         {validationError ? <div className="inventory-error inventory-field-wide" role="alert">{validationError}</div> : null}

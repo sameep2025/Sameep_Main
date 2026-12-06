@@ -7,6 +7,7 @@ import {
   INVENTORY_TABS,
   calculateExpectedStock,
   calculateStockReceipt,
+  formatInventoryDate,
   formatInventoryDateInput,
   getInventoryActivityDateLimits,
   getInventoryQuantityLabel,
@@ -24,6 +25,8 @@ import {
   collectExpandableIds,
   filterTreeBySearch,
 } from "../app/components/dashboard/selectionTreeUtils.mjs";
+import { getMappingProductSearchState } from "../app/components/dashboard/inventoryProductSearch.mjs";
+import { matchesSearchText, normalizeSearchText } from "../app/utils/searchNormalization.mjs";
 import {
   buildInventoryConsumptionOverrideCommit,
   buildInventoryConsumptionPreviewItems,
@@ -205,6 +208,28 @@ test("stock operation date control is mobile-friendly and keeps existing API dat
   assert.match(css, /::-webkit-calendar-picker-indicator/);
 });
 
+test("inventory history and report dates retain native pickers with visible calendar styling", () => {
+  const historyDateInputs = dashboard.match(/className="inventory-date-input" type="date"/g) || [];
+  const reportDateInputs = reports.match(/className="inventory-date-input" type="date"/g) || [];
+  assert.equal(historyDateInputs.length, 3);
+  assert.equal(reportDateInputs.length, 2);
+  assert.match(css, /\.inventory-date-input\s*\{[^}]*color-scheme:\s*dark/s);
+  assert.match(css, /\.inventory-date-input::\-webkit-calendar-picker-indicator/);
+});
+
+test("inventory timestamps display in Asia Kolkata regardless of the device timezone", () => {
+  const originalTimezone = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    const formatted = formatInventoryDate("2026-12-06T05:58:00.000Z", true);
+    assert.match(formatted, /06 Dec 2026/);
+    assert.match(formatted, /11:28/);
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
+});
+
 test("service mapping tab supports searchable multi-product CRUD", () => {
   assert.equal(INVENTORY_TABS.find((tab) => tab.id === "mapping")?.comingSoon, undefined);
   assert.match(dashboard, /<InventoryServiceMapping/);
@@ -213,7 +238,19 @@ test("service mapping tab supports searchable multi-product CRUD", () => {
   assert.match(mapping, /type="radio"/);
   assert.match(mapping, /Choose one service from your category hierarchy/);
   assert.match(mapping, /selectedService\.pathNames/);
-  assert.match(mapping, /Search products/);
+  assert.match(mapping, /Search active products by name or category/);
+  assert.match(mapping, /role="combobox"/);
+  assert.match(mapping, /role="listbox"/);
+  assert.match(mapping, /role="option"/);
+  assert.match(mapping, /matching product/);
+  assert.match(mapping, /No available products match this search/);
+  assert.match(mapping, /already mapped to this service/);
+  assert.match(mapping, /matching archived product/);
+  assert.match(mapping, /event\.key === "ArrowDown"/);
+  assert.match(mapping, /\["ArrowDown", "ArrowUp", "Enter"\]\.includes\(event\.key\)/);
+  assert.match(mapping, /event\.key === "Enter"/);
+  assert.match(mapping, /Clear selected product and search/);
+  assert.match(mapping, /Base unit:/);
   assert.match(mapping, /Default Consumption/);
   assert.match(mapping, /method: "POST"/);
   assert.match(mapping, /method: "PATCH"/);
@@ -222,6 +259,65 @@ test("service mapping tab supports searchable multi-product CRUD", () => {
   assert.doesNotMatch(mapping, /api\/billing|SERVICE_CONSUMPTION/);
   assert.match(css, /inventory-mapping-row/);
   assert.match(css, /@media \(max-width: 600px\)/);
+});
+
+test("shared inventory search normalization handles case, spacing, Unicode and partial phrases", () => {
+  assert.equal(normalizeSearchText("  ＰＵＭＰＫＩＮ   Peel  "), "pumpkin peel");
+  assert.equal(matchesSearchText("PUMPKIN pe", "Pumpkin Peel", "Facials"), true);
+  assert.equal(matchesSearchText("pumpkin peel", "Pumpkin   Peel", "Facials"), true);
+  assert.equal(matchesSearchText("peel pumpkin", "Pumpkin Peel", "Facials"), false);
+});
+
+test("mapping product search covers the complete catalog and explains ineligible matches", () => {
+  const selectedService = { source: "vendor_menu_node", id: "service-1" };
+  const products = Array.from({ length: 150 }, (_, index) => ({
+    id: `product-${index + 1}`,
+    name: index === 149 ? "Pumpkin Peel" : `Product ${index + 1}`,
+    category: index === 149 ? "Advanced Facials" : "General",
+    status: "ACTIVE",
+    baseUnit: "ml",
+  }));
+  products.push({ id: "archived", name: "Pumpkin Peel Archived", category: "Facials", status: "ARCHIVED", baseUnit: "ml" });
+  products.push({ id: "mapped", name: "Pumpkin Peel Mapped", category: "Facials", status: "ACTIVE", baseUnit: "g" });
+  const mappings = [{
+    status: "ACTIVE",
+    service: selectedService,
+    product: { id: "mapped" },
+  }];
+
+  const state = getMappingProductSearchState({
+    products,
+    mappings,
+    selectedService,
+    query: "  PUMPKIN   peel  ",
+  });
+  assert.deepEqual(state.availableProducts.map((product) => product.id), ["product-150"]);
+  assert.equal(state.availableProducts[0].baseUnit, "ml");
+  assert.equal(state.archivedMatchCount, 1);
+  assert.equal(state.alreadyMappedMatchCount, 1);
+
+  const withoutService = getMappingProductSearchState({ products, mappings, query: "pumpkin" });
+  assert.equal(withoutService.availableProducts.length, 0);
+  assert.equal(withoutService.eligibleProducts.length, 0);
+});
+
+test("mapping service changes reset product search, selection and quantity", () => {
+  const selectService = mapping.match(/function selectService\(service\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.match(selectService, /setProductId\(""\)/);
+  assert.match(selectService, /setProductSearch\(""\)/);
+  assert.match(selectService, /setProductPickerOpen\(false\)/);
+  assert.match(selectService, /setQuantity\(""\)/);
+  assert.match(mapping, /eligibleProducts\.some\(\(product\) => product\.id === productId\)/);
+  assert.doesNotMatch(mapping, /availableProducts\.length === 1[^\n]*selectProduct/);
+});
+
+test("inventory activation messages describe current automatic deduction behavior", () => {
+  assert.match(mapping, /completed bills deduct mapped consumption automatically/);
+  assert.match(dashboard, /Automatic service consumption and retail sales deductions begin only after inventory is activated/);
+  assert.match(dashboard, /automatic billing deductions are paused/);
+  assert.match(dashboard, /Completed Quick Billing services and retail product sales update stock automatically/);
+  assert.doesNotMatch(mapping, /not enabled in this stage/);
+  assert.doesNotMatch(dashboard, /Stage 4|Later stage|not enabled yet|connected to Quick Billing later/);
 });
 
 test("Quick Billing inventory preview preserves exact service identity and per-line overrides", () => {

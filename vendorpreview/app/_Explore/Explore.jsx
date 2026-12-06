@@ -55,6 +55,9 @@ import {
 } from "../utils/adminQuickActions";
 import { getVendorAuthHeaders } from "../utils/vendorAuth";
 import {
+  matchesSearchText,
+} from "../utils/searchNormalization.mjs";
+import {
   exchangeAdminHandoff,
   persistAdminVendorSession,
 } from "../utils/adminVendorSession.mjs";
@@ -288,14 +291,13 @@ function findDefaultQuickBillingCategoryKey(categories, services) {
 }
 
 function filterQuickBillingServices(services, query) {
-  const normalizedQuery = String(query || "").trim().toLowerCase();
-  if (!normalizedQuery) return Array.isArray(services) ? services : [];
+  if (!String(query || "").trim()) {
+    return Array.isArray(services) ? services : [];
+  }
 
-  return (Array.isArray(services) ? services : []).filter((service) =>
-    String(service?.searchText || service?.serviceName || "")
-      .toLowerCase()
-      .includes(normalizedQuery)
-  );
+  return (Array.isArray(services) ? services : []).filter((service) => {
+    return matchesSearchText(query, service?.searchText || service?.serviceName);
+  });
 }
 
 function getQuickBillingInitialQuantity(minQty) {
