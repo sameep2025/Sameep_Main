@@ -707,6 +707,19 @@
     display: block;
   }
 
+  .catalog-admin-btn.is-menu-open {
+    display: none;
+  }
+
+  .catalog-mobile-menu .catalog-book-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 10px;
+  }
+
   .catalog-hero {
     grid-template-columns: 1fr;
     padding-top: 32px;

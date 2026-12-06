@@ -257,11 +257,12 @@ export default function TemplateSelectionModal({
 
   return (
     <div className="popup-overlay">
-      <div className="popup-card business-hours-theme branding-contact-theme">
+      <div className="popup-card business-hours-theme branding-contact-theme template-selection-modal">
         <h2 className="popup-title">Website Template</h2>
         <p className="popup-subtitle">{businessName}</p>
 
-        <div className="branding-contact-grid">
+        <div className="branding-contact-body template-selection-body">
+          <div className="branding-contact-grid">
           <div className="branding-contact-section">
             <label className="branding-label" htmlFor="website-template-select">
               Default Template
@@ -271,7 +272,7 @@ export default function TemplateSelectionModal({
             ) : (
               <select
                 id="website-template-select"
-                className="branding-text-input"
+                className="branding-text-input template-selection-select"
                 value={selectedTemplateKey}
                 onChange={(event) => setSelectedTemplateKey(event.target.value)}
               >
@@ -513,7 +514,7 @@ export default function TemplateSelectionModal({
 
           <div className="branding-contact-section">
             <label className="branding-label">Available Templates</label>
-            <div style={{ display: "grid", gap: 10 }}>
+            <div className="template-selection-list">
               {visibleTemplates.map((template) => (
                 <div
                   key={template.key}
@@ -554,9 +555,10 @@ export default function TemplateSelectionModal({
               ))}
             </div>
           </div>
+          </div>
         </div>
 
-        <div className="popup-footer">
+        <div className="popup-footer template-selection-footer">
           <button className="btn-cancel" onClick={onClose} disabled={saving}>
             Cancel
           </button>

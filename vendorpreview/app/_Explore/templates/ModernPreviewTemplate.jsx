@@ -1983,7 +1983,11 @@ export default function ModernPreviewTemplate({
           </a>
         </nav>
 
-        <button type="button" className="modern-admin-btn" onClick={openAdminDashboard}>
+        <button
+          type="button"
+          className={`modern-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          onClick={openAdminDashboard}
+        >
           Admin
         </button>
 
@@ -1996,7 +2000,7 @@ export default function ModernPreviewTemplate({
         {hasVendorSession ? (
           <button
             type="button"
-            className="modern-logout-btn"
+            className={`modern-logout-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
             onClick={handleLogout}
             aria-label="Logout"
             title="Logout"

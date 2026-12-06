@@ -606,11 +606,19 @@ export default function CatalogPreviewTemplate({
           </a>
         </nav>
 
-        <button type="button" className="catalog-admin-btn" onClick={openAdminDashboard}>
+        <button
+          type="button"
+          className={`catalog-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          onClick={openAdminDashboard}
+        >
           Admin
         </button>
         {hasVendorSession ? (
-          <button type="button" className="catalog-admin-btn" onClick={onLogout}>
+          <button
+            type="button"
+            className={`catalog-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+            onClick={onLogout}
+          >
             Logout
           </button>
         ) : null}

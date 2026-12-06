@@ -144,43 +144,47 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl,
         aria-modal={drawerOpen ? "true" : undefined}
       >
         <div className="admin-v2-sidebar-heading">
-          <div className="admin-v2-sidebar-brand">
-            <div className="admin-v2-business-logo">
-              {showLogo ? (
-                // Vendor logos use runtime URLs, so Next Image cannot preconfigure their hosts.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={normalizedLogoUrl}
-                  alt={`${displayBusinessName} logo`}
-                  onError={() => setFailedLogoUrl(normalizedLogoUrl)}
-                />
-              ) : (
-                <span aria-hidden="true">{getBusinessInitials(displayBusinessName)}</span>
-              )}
-            </div>
-            <div className="admin-v2-business-copy">
-              <strong title={displayBusinessName}>{displayBusinessName}</strong>
-              <small>Business Dashboard</small>
+          <div className="admin-v2-sidebar-brand-section">
+            <div className="admin-v2-sidebar-brand">
+              <div className="admin-v2-business-logo">
+                {showLogo ? (
+                  // Vendor logos use runtime URLs, so Next Image cannot preconfigure their hosts.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={normalizedLogoUrl}
+                    alt={`${displayBusinessName} logo`}
+                    onError={() => setFailedLogoUrl(normalizedLogoUrl)}
+                  />
+                ) : (
+                  <span aria-hidden="true">{getBusinessInitials(displayBusinessName)}</span>
+                )}
+              </div>
+              <div className="admin-v2-business-copy">
+                <strong title={displayBusinessName}>{displayBusinessName}</strong>
+                <small>Business Dashboard</small>
+              </div>
             </div>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            className="admin-v2-sidebar-close"
-            aria-label="Close dashboard navigation"
-            onClick={() => updateDrawerOpen(false)}
-          >
-            <LuX aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="admin-v2-sidebar-collapse"
-            aria-label={desktopCollapsed ? "Expand dashboard sidebar" : "Collapse dashboard sidebar"}
-            aria-pressed={desktopCollapsed}
-            onClick={() => setDesktopCollapsed((current) => !current)}
-          >
-            {desktopCollapsed ? <LuChevronRight aria-hidden="true" /> : <LuChevronLeft aria-hidden="true" />}
-          </button>
+          <div className="admin-v2-sidebar-control-section">
+            <button
+              ref={closeButtonRef}
+              type="button"
+              className="admin-v2-sidebar-close"
+              aria-label="Close dashboard navigation"
+              onClick={() => updateDrawerOpen(false)}
+            >
+              <LuX aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="admin-v2-sidebar-collapse"
+              aria-label={desktopCollapsed ? "Expand dashboard sidebar" : "Collapse dashboard sidebar"}
+              aria-pressed={desktopCollapsed}
+              onClick={() => setDesktopCollapsed((current) => !current)}
+            >
+              {desktopCollapsed ? <LuChevronRight aria-hidden="true" /> : <LuChevronLeft aria-hidden="true" />}
+            </button>
+          </div>
         </div>
 
         <nav className="admin-v2-sidebar-scroll">

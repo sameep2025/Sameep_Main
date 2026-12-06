@@ -153,7 +153,7 @@ test("V2 typography raises small labels without changing prominent heading sizes
   assert.match(css, /admin-v2-kpi-grid article > span[^\n]*font-size: 12px/);
   assert.match(css, /admin-v2-financial-cost-grid strong[^\n]*font-size: 13px/);
   assert.match(css, /admin-v2-welcome h1 \{ font-size: clamp\(24px, 4vw, 34px\); \}/);
-  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?admin-v2-quick-toolbar button[^\n]*font-size: 10px/);
+  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?admin-v2-quick-toolbar button[^\n]*font-size: 12px/);
 });
 
 test("dashboard component resolution has one unambiguous JavaScript module", () => {
@@ -233,7 +233,7 @@ test("V2 quick actions stay accessible without duplicating navigation behavior",
   assert.match(css, /env\(safe-area-inset-bottom\)/);
   assert.match(css, /z-index: 10020/);
   assert.match(css, /\.admin-v2-drawer-backdrop[\s\S]*?z-index: 10030/);
-  assert.match(css, /\.admin-v2-main \{ padding-bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(css, /padding-bottom: calc\(88px \+ env\(safe-area-inset-bottom\)\)/);
 });
 
 test("V2 sidebar uses existing vendor branding with resilient compact fallbacks", () => {

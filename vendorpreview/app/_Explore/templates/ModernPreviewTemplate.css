@@ -2258,6 +2258,11 @@
     flex-shrink: 0;
   }
 
+  .modern-admin-btn.is-menu-open,
+  .modern-logout-btn.is-menu-open {
+    display: none;
+  }
+
   .modern-mobile-menu.is-open {
     display: block;
     grid-area: menu;

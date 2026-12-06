@@ -677,11 +677,19 @@ export default function PremiumLightPreviewTemplate({
           </a>
         </nav>
 
-        <button type="button" className="premium-light-admin-btn" onClick={openAdminDashboard}>
+        <button
+          type="button"
+          className={`premium-light-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+          onClick={openAdminDashboard}
+        >
           Admin
         </button>
         {hasVendorSession ? (
-          <button type="button" className="premium-light-admin-btn" onClick={onLogout}>
+          <button
+            type="button"
+            className={`premium-light-admin-btn ${mobileMenuOpen ? "is-menu-open" : ""}`}
+            onClick={onLogout}
+          >
             Logout
           </button>
         ) : null}

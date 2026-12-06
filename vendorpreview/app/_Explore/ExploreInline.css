@@ -2110,8 +2110,10 @@
   z-index: 9999;
   overflow-y: auto;
   padding: 24px;
-  background: rgba(8, 8, 8, 0.96);
+  overflow-x: hidden;
+  background: #080808;
   color: #fff;
+  isolation: isolate;
 }
 
 .revenue-dashboard-overlay {
@@ -2133,6 +2135,31 @@
 }
 
 @media (max-width: 768px) {
+  .new-dashboard-overlay {
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: max(16px, env(safe-area-inset-top)) 14px
+      max(20px, env(safe-area-inset-bottom));
+    background: #080808;
+    isolation: isolate;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .new-dashboard-shell {
+    min-height: 100%;
+    background: #080808;
+  }
+
+  .new-dashboard-header {
+    position: relative;
+    z-index: 2;
+  }
+
+  .new-dashboard-nav-btn,
+  .new-dashboard-close-btn {
+    min-height: 44px;
+  }
+
   .revenue-dashboard-overlay {
     padding: max(16px, env(safe-area-inset-top)) 16px
       max(20px, env(safe-area-inset-bottom));
@@ -2141,7 +2168,9 @@
 
 .new-dashboard-shell {
   max-width: 1100px;
+  min-height: 100%;
   margin: 0 auto;
+  background: #080808;
 }
 
 .new-dashboard-header {
