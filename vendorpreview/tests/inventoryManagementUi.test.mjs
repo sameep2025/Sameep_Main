@@ -63,6 +63,10 @@ const reports = fs.readFileSync(
   path.join(root, "app/components/dashboard/InventoryReports.jsx"),
   "utf8"
 );
+const dateInput = fs.readFileSync(
+  path.join(root, "app/components/dashboard/InventoryDateInput.jsx"),
+  "utf8"
+);
 
 function product(overrides = {}) {
   return {
@@ -198,23 +202,48 @@ test("opening stock accepts packages and submits converted base units with a liv
 test("stock operation date control is mobile-friendly and keeps existing API date fields", () => {
   assert.match(dashboard, /actualDate: getInventoryActivityDateLimits\(\)\.max/);
   assert.match(dashboard, /getInventoryQuantityLabel\(type, product\)/);
-  assert.match(dashboard, /className="inventory-date-input"/);
+  assert.match(dashboard, /<InventoryDateInput value=\{form\.actualDate\}/);
   assert.match(dashboard, /input\.showPicker\(\)/);
   assert.match(dashboard, /actualPurchaseDate: form\.actualDate \|\| undefined/);
   assert.match(dashboard, /actualActivityDate: form\.actualDate \|\| undefined/);
   assert.match(dashboard, /actualUsageDate: form\.actualDate \|\| undefined/);
   assert.match(dashboard, /actualCountDate: form\.actualDate \|\| undefined/);
-  assert.match(css, /color-scheme: dark/);
+  assert.match(dateInput, /type="date"/);
+  assert.match(css, /color-scheme:\s*dark/);
   assert.match(css, /::-webkit-calendar-picker-indicator/);
 });
 
 test("inventory history and report dates retain native pickers with visible calendar styling", () => {
-  const historyDateInputs = dashboard.match(/className="inventory-date-input" type="date"/g) || [];
-  const reportDateInputs = reports.match(/className="inventory-date-input" type="date"/g) || [];
+  const historyDateInputs = dashboard.match(/<InventoryDateInput value=/g) || [];
+  const reportDateInputs = reports.match(/<InventoryDateInput value=/g) || [];
   assert.equal(historyDateInputs.length, 3);
   assert.equal(reportDateInputs.length, 2);
+  assert.match(dateInput, /Select date/);
+  assert.match(dateInput, /aria-hidden="true"/);
   assert.match(css, /\.inventory-date-input\s*\{[^}]*color-scheme:\s*dark/s);
+  assert.match(css, /\.inventory-date-icon[^}]*stroke='%23e6c37a'/s);
   assert.match(css, /\.inventory-date-input::\-webkit-calendar-picker-indicator/);
+  assert.match(css, /\.inventory-date-input::\-webkit-date-and-time-value[^}]*text-align:\s*left/s);
+  assert.match(css, /\.inventory-date-input::\-webkit-datetime-edit[^}]*text-align:\s*left/s);
+  assert.match(css, /calendar-picker-indicator[^}]*opacity:\s*0/s);
+});
+
+test("inventory selects use one visible chevron without replacing native selection", () => {
+  assert.match(css, /\.inventory-dashboard select\s*\{/);
+  assert.match(css, /-webkit-appearance:\s*none/);
+  assert.match(css, /appearance:\s*none/);
+  assert.match(css, /linear-gradient\(45deg, transparent 50%, var\(--inv-gold\) 50%\)/);
+  assert.match(css, /padding-right:\s*38px/);
+  assert.match(dashboard, /<select value=\{filters\.productId\}/);
+  assert.match(reports, /<select value=\{filters\.period\}/);
+});
+
+test("inventory controls remain within narrow mobile grids", () => {
+  assert.match(css, /\.inventory-filter-grid label, \.inventory-field\s*\{[^}]*min-width:\s*0/s);
+  assert.match(css, /width:\s*100%;\s*min-width:\s*0;\s*max-width:\s*100%;\s*min-height:\s*44px/s);
+  assert.match(css, /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  assert.match(css, /@media \(max-width:\s*380px\)[\s\S]*grid-template-columns:\s*1fr/);
+  assert.match(css, /@media \(max-width:\s*600px\)[\s\S]*font-size:\s*16px/);
 });
 
 test("inventory timestamps display in Asia Kolkata regardless of the device timezone", () => {

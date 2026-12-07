@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FiAlertTriangle, FiBox, FiDownload, FiSearch } from "react-icons/fi";
+import InventoryDateInput from "./InventoryDateInput";
 import { downloadInventoryReportCsv, getInventoryReport } from "./inventoryApi";
 import {
   formatInventoryCurrencyPaise,
@@ -233,7 +234,7 @@ export default function InventoryReports({ vendorId, categories = [], products =
       <form className="inventory-filter-grid products" onSubmit={(event) => { event.preventDefault(); load(); }}>
         {datedConsumptionReport ? <>
           <label><span>Period</span><select value={filters.period} onChange={(event) => setFilter("period", event.target.value)}>{PERIOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-          {filters.period === "custom" ? <><label><span>From</span><input className="inventory-date-input" type="date" value={filters.from} max={filters.to || initialDates.today} onChange={(event) => setFilter("from", event.target.value)} required /></label><label><span>To</span><input className="inventory-date-input" type="date" value={filters.to} min={filters.from} max={initialDates.today} onChange={(event) => setFilter("to", event.target.value)} required /></label></> : null}
+          {filters.period === "custom" ? <><label><span>From</span><InventoryDateInput value={filters.from} max={filters.to || initialDates.today} onChange={(event) => setFilter("from", event.target.value)} required /></label><label><span>To</span><InventoryDateInput value={filters.to} min={filters.from} max={initialDates.today} onChange={(event) => setFilter("to", event.target.value)} required /></label></> : null}
           {serviceConsumptionReport ? <label><span>Service</span><input value={filters.service || ""} onChange={(event) => setFilter("service", event.target.value)} placeholder="Search service" /></label> : null}
           <label><span>Product</span><select value={filters.productId} onChange={(event) => setFilter("productId", event.target.value)}><option value="">All products</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}{product.status === "ARCHIVED" ? " (Archived)" : ""}</option>)}</select></label>
           {serviceConsumptionReport ? <label><span>Service category / path</span><input value={filters.serviceCategory || ""} onChange={(event) => setFilter("serviceCategory", event.target.value)} placeholder="Search category or path" /></label> : <label><span>Category</span><select value={filters.category} onChange={(event) => setFilter("category", event.target.value)}><option value="">All categories</option>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>}

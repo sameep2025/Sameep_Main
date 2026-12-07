@@ -16,6 +16,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { getInventoryBillDetail, inventoryQuery, inventoryRequest } from "./inventoryApi";
+import InventoryDateInput from "./InventoryDateInput";
 import InventoryServiceMapping from "./InventoryServiceMapping";
 import InventoryReports from "./InventoryReports";
 import {
@@ -407,7 +408,7 @@ function OperationPanel({ type, initialProduct, products, onClose, onComplete })
       )}
       {type === "adjustment" ? <label className="inventory-field"><span>Adjustment Type *</span><select value={form.direction} onChange={(event) => update("direction", event.target.value)}><option value="IN">Increase</option><option value="OUT">Decrease</option></select></label> : null}
       {["adjustment", "check", "usage"].includes(type) ? <label className="inventory-field"><span>Reason *</span><input maxLength={240} value={form.reason} onChange={(event) => update("reason", event.target.value)} /></label> : null}
-      {type !== "opening" ? <label className="inventory-field"><span>Actual Activity Date</span><input className="inventory-date-input" type="date" value={form.actualDate} min={activityDateLimits.min} max={activityDateLimits.max} onClick={openDatePicker} onChange={(event) => update("actualDate", event.target.value)} /></label> : null}
+      {type !== "opening" ? <label className="inventory-field"><span>Actual Activity Date</span><InventoryDateInput value={form.actualDate} min={activityDateLimits.min} max={activityDateLimits.max} onClick={openDatePicker} onChange={(event) => update("actualDate", event.target.value)} /></label> : null}
       <label className="inventory-field"><span>Notes</span><textarea rows="3" maxLength={500} value={form.notes} onChange={(event) => update("notes", event.target.value)} /></label>
       {product && ["adjustment", "usage"].includes(type) && isPositiveWholeNumber(form.quantity) ? <div className="inventory-calculation"><span>Expected stock</span><strong>{calculateExpectedStock(currentStock, type === "adjustment" ? form.direction : "OUT", form.quantity).toLocaleString("en-IN")} {product.baseUnit}</strong></div> : null}
       {preview ? <div className="inventory-check-preview"><strong>Review discrepancy</strong><span>System stock: {preview.currentQuantityBaseUnits.toLocaleString("en-IN")}</span><span>Physical count: {preview.physicalCountBaseUnits.toLocaleString("en-IN")}</span><span>Difference: {preview.differenceBaseUnits > 0 ? "+" : ""}{preview.differenceBaseUnits.toLocaleString("en-IN")}</span><small>Confirming records an auditable stock check, including a zero difference.</small></div> : null}
@@ -427,8 +428,8 @@ function HistoryView({ rows, loading, filters, pagination, products, onFilter, o
       <form className="inventory-filter-grid" onSubmit={(event) => { event.preventDefault(); onFilter(); }}>
         <label><span>Product</span><select value={filters.productId} onChange={(event) => filters.set("productId", event.target.value)}><option value="">All products</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
         <label><span>Movement</span><select value={filters.movementType} onChange={(event) => filters.set("movementType", event.target.value)}><option value="">All movements</option>{Object.entries(MOVEMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label><span>From</span><input className="inventory-date-input" type="date" value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
-        <label><span>To</span><input className="inventory-date-input" type="date" value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
+        <label><span>From</span><InventoryDateInput value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
+        <label><span>To</span><InventoryDateInput value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
         <button className="inventory-button primary" type="submit"><FiSearch /> Apply</button>
       </form>
       {loading ? <div className="inventory-empty">Loading stock history...</div> : rows.length ? (
