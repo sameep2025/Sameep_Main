@@ -425,11 +425,11 @@ function HistoryView({ rows, loading, filters, pagination, products, onFilter, o
   return (
     <section className="inventory-section">
       <div className="inventory-section-heading"><div><span>IMMUTABLE LEDGER</span><h3>Stock History</h3></div></div>
-      <form className="inventory-filter-grid" onSubmit={(event) => { event.preventDefault(); onFilter(); }}>
-        <label><span>Product</span><select value={filters.productId} onChange={(event) => filters.set("productId", event.target.value)}><option value="">All products</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-        <label><span>Movement</span><select value={filters.movementType} onChange={(event) => filters.set("movementType", event.target.value)}><option value="">All movements</option>{Object.entries(MOVEMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label><span>From</span><InventoryDateInput value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
-        <label><span>To</span><InventoryDateInput value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
+      <form className="inventory-filter-grid inventory-history-filters" onSubmit={(event) => { event.preventDefault(); onFilter(); }}>
+        <label className="inventory-history-filter-product"><span>Product</span><select value={filters.productId} onChange={(event) => filters.set("productId", event.target.value)}><option value="">All products</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
+        <label className="inventory-history-filter-movement"><span>Movement</span><select value={filters.movementType} onChange={(event) => filters.set("movementType", event.target.value)}><option value="">All movements</option>{Object.entries(MOVEMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="inventory-history-filter-from"><span>From</span><InventoryDateInput value={filters.from} onChange={(event) => filters.set("from", event.target.value)} /></label>
+        <label className="inventory-history-filter-to"><span>To</span><InventoryDateInput value={filters.to} onChange={(event) => filters.set("to", event.target.value)} /></label>
         <button className="inventory-button primary" type="submit"><FiSearch /> Apply</button>
       </form>
       {loading ? <div className="inventory-empty">Loading stock history...</div> : rows.length ? (

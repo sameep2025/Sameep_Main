@@ -222,10 +222,12 @@ test("inventory history and report dates retain native pickers with visible cale
   assert.match(dateInput, /aria-hidden="true"/);
   assert.match(css, /\.inventory-date-input\s*\{[^}]*color-scheme:\s*dark/s);
   assert.match(css, /\.inventory-date-icon[^}]*stroke='%23e6c37a'/s);
+  assert.match(css, /\.inventory-date-icon[^}]*z-index:\s*3[^}]*display:\s*block/s);
   assert.match(css, /\.inventory-date-input::\-webkit-calendar-picker-indicator/);
   assert.match(css, /\.inventory-date-input::\-webkit-date-and-time-value[^}]*text-align:\s*left/s);
   assert.match(css, /\.inventory-date-input::\-webkit-datetime-edit[^}]*text-align:\s*left/s);
   assert.match(css, /calendar-picker-indicator[^}]*opacity:\s*0/s);
+  assert.doesNotMatch(css, /@supports selector\(input::\-webkit-calendar-picker-indicator\)/);
 });
 
 test("inventory selects use one visible chevron without replacing native selection", () => {
@@ -241,9 +243,27 @@ test("inventory selects use one visible chevron without replacing native selecti
 test("inventory controls remain within narrow mobile grids", () => {
   assert.match(css, /\.inventory-filter-grid label, \.inventory-field\s*\{[^}]*min-width:\s*0/s);
   assert.match(css, /width:\s*100%;\s*min-width:\s*0;\s*max-width:\s*100%;\s*min-height:\s*44px/s);
+  assert.match(css, /\.inventory-date-control\s*\{[^}]*overflow:\s*hidden[^}]*inline-size:\s*100%[^}]*min-inline-size:\s*0/s);
+  assert.match(css, /\.inventory-filter-grid \.inventory-date-input[^}]*inline-size:\s*100%\s*!important[^}]*min-inline-size:\s*0\s*!important/s);
   assert.match(css, /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   assert.match(css, /@media \(max-width:\s*380px\)[\s\S]*grid-template-columns:\s*1fr/);
   assert.match(css, /@media \(max-width:\s*600px\)[\s\S]*font-size:\s*16px/);
+});
+
+test("stock history mobile filters use dedicated rows without changing filter handlers", () => {
+  assert.match(dashboard, /className="inventory-filter-grid inventory-history-filters"/);
+  assert.match(dashboard, /className="inventory-history-filter-product"/);
+  assert.match(dashboard, /className="inventory-history-filter-movement"/);
+  assert.match(dashboard, /className="inventory-history-filter-from"/);
+  assert.match(dashboard, /className="inventory-history-filter-to"/);
+  assert.match(css, /inventory-history-filter-product, \.inventory-history-filters \.inventory-history-filter-movement\s*\{\s*grid-column:\s*1 \/ -1/);
+  assert.match(css, /inventory-history-filter-from\s*\{\s*grid-column:\s*1/);
+  assert.match(css, /inventory-history-filter-to\s*\{\s*grid-column:\s*2/);
+  assert.match(css, /@media \(max-width:\s*380px\)[\s\S]*inventory-history-filter-to\s*\{\s*grid-column:\s*1/);
+  assert.match(dashboard, /filters\.set\("productId", event\.target\.value\)/);
+  assert.match(dashboard, /filters\.set\("movementType", event\.target\.value\)/);
+  assert.match(dashboard, /filters\.set\("from", event\.target\.value\)/);
+  assert.match(dashboard, /filters\.set\("to", event\.target\.value\)/);
 });
 
 test("inventory timestamps display in Asia Kolkata regardless of the device timezone", () => {
