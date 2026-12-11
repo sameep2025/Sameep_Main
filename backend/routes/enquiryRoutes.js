@@ -4,7 +4,7 @@ const { createEnquiryAndNotify } = require('../services/enquiryCreationService')
 const appointmentController = require('../controllers/appointmentController');
 const { buildPublicEnquiryPayload, AppointmentValidationError } = require('../services/appointmentService');
 const { validateAdminTokenFromRequest } = require('../utils/adminAuthMiddleware');
-const { publicEnquiryLimiter } = require('../utils/securityLimiters');
+const { publicAvailabilityLimiter, publicEnquiryLimiter } = require('../utils/securityLimiters');
 const {
   requireOwnedDocumentVendorAccess,
   requireVendorAccessFromExistingAuth,
@@ -38,6 +38,8 @@ router.post('/', publicEnquiryLimiter, async (req, res) => {
     return res.status(500).json({ message: 'Failed to create enquiry' });
   }
 });
+
+router.get('/appointments/availability', publicAvailabilityLimiter, appointmentController.getPublicAvailability);
 
 function requireEnquiryListAccess(req, res, next) {
   if (req.query?.vendorId) {

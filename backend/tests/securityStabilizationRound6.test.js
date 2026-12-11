@@ -16,6 +16,10 @@ const {
   requestIp,
   resetRateLimitersForTests,
 } = require("../utils/securityRateLimit");
+const {
+  publicAvailabilityLimiter,
+  publicEnquiryLimiter,
+} = require("../utils/securityLimiters");
 const { buildAnalyticsEventInput, safeOrigin } = require("../routes/siteAnalyticsRoutes");
 const siteAnalyticsRoutes = require("../routes/siteAnalyticsRoutes");
 const DummyVendor = require("../models/DummyVendor");
@@ -77,12 +81,43 @@ test("M-01 scoped keys do not combine unrelated vendors sharing one public IP", 
   );
 });
 
+test("appointment availability has an independent vendor-scoped read budget", () => {
+  const common = { ip: "198.51.100.10", socket: {}, headers: {} };
+  let blocked;
+  for (let attempt = 1; attempt <= 61; attempt += 1) {
+    const res = responseRecorder();
+    let nextCalled = false;
+    publicAvailabilityLimiter({ ...common, query: { vendorId: "vendor-a" } }, res, () => {
+      nextCalled = true;
+    });
+    if (attempt === 61) blocked = { res, nextCalled };
+  }
+  assert.equal(blocked.nextCalled, false);
+  assert.equal(blocked.res.statusCode, 429);
+  assert.ok(Number(blocked.res.headers["retry-after"]) > 0);
+  assert.equal(blocked.res.payload.retryAfterSeconds, Number(blocked.res.headers["retry-after"]));
+
+  let otherVendorAllowed = false;
+  publicAvailabilityLimiter({ ...common, query: { vendorId: "vendor-b" } }, responseRecorder(), () => {
+    otherVendorAllowed = true;
+  });
+  assert.equal(otherVendorAllowed, true);
+
+  let submissionAllowed = false;
+  publicEnquiryLimiter({ ...common, body: { vendorId: "vendor-a" } }, responseRecorder(), () => {
+    submissionAllowed = true;
+  });
+  assert.equal(submissionAllowed, true);
+});
+
 test("M-01 sensitive routes use scoped rate limiters", () => {
   assert.match(source("routes/adminRoutes.js"), /router\.post\("\/login", adminLoginLimiter/);
   assert.match(source("routes/customerRoutes.js"), /router\.post\("\/request-otp", otpRequestLimiter/);
   assert.match(source("routes/customerRoutes.js"), /router\.post\("\/verify-otp", otpVerifyLimiter/);
   assert.match(source("routes/customerPortalRoutes.js"), /auth\/request-otp", otpRequestLimiter/);
   assert.match(source("routes/enquiryRoutes.js"), /router\.post\('\/', publicEnquiryLimiter/);
+  assert.match(source("routes/enquiryRoutes.js"), /appointments\/availability', publicAvailabilityLimiter/);
+  assert.match(source("utils/securityLimiters.js"), /publicAvailabilityLimiter[\s\S]*req\.query\?\.vendorId/);
   assert.match(source("routes/siteAnalyticsRoutes.js"), /router\.post\("\/track", analyticsIngestionLimiter/);
 });
 

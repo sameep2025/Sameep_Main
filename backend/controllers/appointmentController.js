@@ -13,6 +13,13 @@ const {
   resolveCanonicalServices,
   resolveOptionalStaff,
 } = require('../services/appointmentService');
+const {
+  DEFAULT_DURATION_MINUTES,
+  buildAvailability,
+  normalizeDurationMinutes,
+  parseCalendarDate,
+  validateSchedule,
+} = require('../services/appointmentSchedulingPolicy');
 
 function sendError(res, error) {
   if (error instanceof AppointmentValidationError) {
@@ -40,14 +47,74 @@ function parseExpectedVersion(value) {
 
 async function findVendor(vendorId) {
   return (
-    await DummyVendor.findById(vendorId).select('_id categoryId').lean() ||
-    await Vendor.findById(vendorId).select('_id categoryId').lean()
+    await DummyVendor.findById(vendorId).select('_id categoryId businessHours').lean() ||
+    await Vendor.findById(vendorId).select('_id categoryId businessHours').lean()
   );
 }
 
 async function findIdempotentManualAppointment(vendorId, submissionKey) {
   return Enquiry.findOne({ vendorId: String(vendorId), 'appointment.submissionKey': submissionKey }).lean();
 }
+
+function requireValidSchedule({ vendor, startAt, durationMinutes, allowOutsideBusinessHours }) {
+  const schedule = validateSchedule({
+    businessHours: vendor?.businessHours,
+    startAt,
+    durationMinutes,
+    allowOutsideBusinessHours,
+  });
+  if (!schedule.ok) {
+    throw new AppointmentValidationError(schedule.message, schedule.code);
+  }
+  return schedule;
+}
+
+function buildSchedulingOverride(req, schedule) {
+  if (!schedule.outsideBusinessHours) return null;
+  const actor = actorFromRequest(req);
+  return {
+    outsideBusinessHours: true,
+    actorType: actor.actorType,
+    actorId: actor.actorId,
+    reason: cleanText(req.body?.outsideBusinessHoursReason || 'Confirmed outside business hours', 500),
+    recordedAt: new Date(),
+  };
+}
+
+exports.getPublicAvailability = async (req, res) => {
+  try {
+    const vendorId = String(req.query?.vendorId || '').trim();
+    const startDate = String(req.query?.date || '').trim();
+    if (!vendorId || !parseCalendarDate(startDate)) {
+      throw new AppointmentValidationError('A valid vendor and date are required', 'invalid_appointment_date');
+    }
+    const vendor = await findVendor(vendorId);
+    if (!vendor) {
+      throw new AppointmentValidationError('Vendor not found', 'vendor_not_found', 404);
+    }
+    const durationMinutes = normalizeDurationMinutes(req.query?.durationMinutes);
+    if (!durationMinutes) {
+      throw new AppointmentValidationError('Appointment duration is invalid', 'invalid_appointment_duration');
+    }
+    const intervalMinutes = Number(req.query?.intervalMinutes) === 15 ? 15 : 30;
+    const days = Math.max(1, Math.min(14, Number(req.query?.days) || 1));
+    const availability = buildAvailability({
+      businessHours: vendor.businessHours,
+      startDate,
+      days,
+      intervalMinutes,
+      durationMinutes,
+    });
+    return res.json({
+      timezone: 'Asia/Kolkata',
+      intervalMinutes,
+      durationMinutes,
+      availability,
+    });
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
 
 exports.listAppointments = async (req, res) => {
   try {
@@ -127,6 +194,13 @@ exports.createManualAppointment = async (req, res) => {
     }
     const services = await resolveCanonicalServices(vendorId, req.body?.services);
     const staff = await resolveOptionalStaff(vendorId, req.body?.staffResourceId);
+    const allowOutsideBusinessHours = req.body?.allowOutsideBusinessHours === true;
+    const schedule = requireValidSchedule({
+      vendor,
+      startAt,
+      durationMinutes: req.body?.durationMinutes,
+      allowOutsideBusinessHours,
+    });
     const now = new Date();
     const actor = actorFromRequest(req);
     const payload = {
@@ -143,12 +217,15 @@ exports.createManualAppointment = async (req, res) => {
         source: 'MANUAL',
         submissionKey,
         startAt,
+        durationMinutes: schedule.durationMinutes,
+        endAt: schedule.endAt,
         timezone: 'Asia/Kolkata',
         status: 'CONFIRMED',
         customerName,
         ...staff,
         services,
         notes: cleanText(req.body?.notes, 1000),
+        schedulingOverride: buildSchedulingOverride(req, schedule) || undefined,
         version: 0,
         confirmedAt: now,
         history: [{
@@ -262,16 +339,32 @@ exports.rescheduleAppointment = async (req, res) => {
       _id: req.params.id,
       vendorId,
       'appointment.status': { $in: ['REQUESTED', 'CONFIRMED'] },
-    }).select('appointment.startAt appointment.status').lean();
+    }).select('appointment.startAt appointment.endAt appointment.durationMinutes appointment.status').lean();
     if (!current) {
       throw new AppointmentValidationError('Appointment cannot be rescheduled', 'appointment_not_reschedulable', 409);
     }
+    const vendor = await findVendor(vendorId);
+    if (!vendor) {
+      throw new AppointmentValidationError('Vendor not found', 'vendor_not_found', 404);
+    }
+    const durationMinutes = req.body?.durationMinutes ?? current.appointment.durationMinutes ?? DEFAULT_DURATION_MINUTES;
+    const schedule = requireValidSchedule({
+      vendor,
+      startAt: nextStartAt,
+      durationMinutes,
+      allowOutsideBusinessHours: req.body?.allowOutsideBusinessHours === true,
+    });
     const actor = actorFromRequest(req);
     const now = new Date();
     const updated = await Enquiry.findOneAndUpdate(
       { _id: req.params.id, vendorId, 'appointment.version': expectedVersion },
       {
-        $set: { 'appointment.startAt': nextStartAt },
+        $set: {
+          'appointment.startAt': nextStartAt,
+          'appointment.durationMinutes': schedule.durationMinutes,
+          'appointment.endAt': schedule.endAt,
+          'appointment.schedulingOverride': buildSchedulingOverride(req, schedule),
+        },
         $inc: { 'appointment.version': 1 },
         $push: {
           'appointment.history': {
@@ -280,6 +373,10 @@ exports.rescheduleAppointment = async (req, res) => {
             toStatus: current.appointment.status,
             previousStartAt: current.appointment.startAt,
             nextStartAt,
+            previousEndAt: current.appointment.endAt,
+            nextEndAt: schedule.endAt,
+            previousDurationMinutes: current.appointment.durationMinutes || DEFAULT_DURATION_MINUTES,
+            nextDurationMinutes: schedule.durationMinutes,
             reason: cleanText(req.body?.reason, 500),
             ...actor,
             changedAt: now,

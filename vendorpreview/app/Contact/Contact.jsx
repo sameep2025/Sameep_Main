@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FaPhoneAlt, FaMapMarkerAlt, FaClock } from "react-icons/fa";
 import { useVendor } from "@/app/context/VendorContext";
 import { API_BASE_URL } from "../../config";
+import AppointmentDateTimePicker from "../components/appointments/AppointmentDateTimePicker";
 import {
   buildVendorPreviewAnalyticsPayload,
   trackVendorPreviewEvent,
@@ -185,6 +186,7 @@ export default function ContactSection({
   const effectiveEnquiryType =
     String(enquiryConfig?.enquiryType || "").trim() || (isEcommerceTemplate ? "order_request" : "");
   const enquiryTypeLabel = getEnquiryTypeLabel(effectiveEnquiryType);
+  const isAppointmentFlow = effectiveEnquiryType.toLowerCase() === "appointment";
   const supportedEnquiryFields = useMemo(() => {
     if (isEnquiryFlowEnabled) {
       return (Array.isArray(enquiryConfig?.fields) ? enquiryConfig.fields : [])
@@ -351,6 +353,17 @@ export default function ContactSection({
     if (!isEcommerceTemplate && requiresCartSelection && !activeServiceInterest && normalizedCartItems.length > 0) {
       setFeedback("Please choose the service interest from your selected items.");
       return;
+    }
+
+    if (isAppointmentFlow) {
+      const appointmentField = supportedEnquiryFields.find(
+        (field) => getEnquiryInputType(field?.fieldType) === "datetime-local"
+      );
+      const appointmentValue = splitDateTimeValue(formValues[appointmentField?.name] || "");
+      if (!appointmentValue.date || !appointmentValue.time) {
+        setFeedback("Please select an appointment date and time.");
+        return;
+      }
     }
 
     const nextAttributes = {};
@@ -684,7 +697,7 @@ export default function ContactSection({
         </div>
       ) : null}
 
-      {requiresCartSelection && normalizedCartItems.length > 0 && !isInlineMode ? (
+      {requiresCartSelection && normalizedCartItems.length > 0 && !isInlineMode && !isAppointmentFlow ? (
         <select
           className="contact-select"
           value={activeServiceInterest}
@@ -703,7 +716,7 @@ export default function ContactSection({
         const inputType = getEnquiryInputType(field?.fieldType);
         const isDateTimeField = inputType === "datetime-local";
         const dateTimeValue = splitDateTimeValue(formValues[field.name] || "");
-        const dateAwareTimeSlots = isDateTimeField
+        const dateAwareTimeSlots = isDateTimeField && !isAppointmentFlow
           ? getTimeSlotOptionsForDate(businessHours, dateTimeValue.date)
           : [];
         const hasAvailableDateSlots = dateAwareTimeSlots.length > 0;
@@ -735,6 +748,25 @@ export default function ContactSection({
               key={field.name}
               ref={index === 0 ? firstInputRef : undefined}
               {...commonProps}
+            />
+          );
+        }
+
+        if (isDateTimeField && isAppointmentFlow) {
+          return (
+            <AppointmentDateTimePicker
+              key={field.name}
+              vendorId={vendorId}
+              value={dateTimeValue}
+              intervalMinutes={30}
+              durationMinutes={30}
+              idPrefix={`customer-${field.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()}`}
+              onChange={({ date, time }) =>
+                setFormValues((prev) => ({
+                  ...prev,
+                  [field.name]: mergeDateTimeValue(date, time),
+                }))
+              }
             />
           );
         }
@@ -792,7 +824,7 @@ export default function ContactSection({
           <input
             key={field.name}
             ref={index === 0 ? firstInputRef : undefined}
-            type={inputType}
+            type={isLikelyPhoneField(field) ? "tel" : inputType}
             {...commonProps}
           />
         );

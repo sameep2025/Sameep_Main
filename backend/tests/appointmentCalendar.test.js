@@ -68,7 +68,7 @@ function publicAppointmentBody(overrides = {}) {
     categoryId: CATEGORY_ID,
     phone: '+91 99999 99999',
     submissionKey: 'browser-submit-1',
-    attributes: { 'Appointment Time': '2026-11-01T09:30' },
+    attributes: { 'Appointment Time': '2099-11-01T09:30' },
     meta: {
       enquiryType: 'appointment',
       cartItems: [{ itemId: 'service-1', name: 'Hair Cut', qty: 1 }],
@@ -143,7 +143,7 @@ test('public appointment submission ignores protected fields and creates normali
       submissionKey: 'browser-submit-1',
       status: 'Completed',
       appointment: { status: 'COMPLETED', audit: 'client-controlled' },
-      attributes: { 'Your Name': '  Test Customer ', 'Appointment Time': '2026-11-01T09:30' },
+      attributes: { 'Your Name': '  Test Customer ', 'Appointment Time': '2099-11-01T09:30' },
       meta: { enquiryType: 'appointment', protected: true, cartItems: [
         { itemId: 'service-1', name: 'Hair Cut', qty: 1 },
         { itemId: 'service-2', name: 'Hair Spa', qty: 1 },
@@ -152,7 +152,9 @@ test('public appointment submission ignores protected fields and creates normali
     assert.equal(payload.status, 'Requested');
     assert.equal(payload.appointment.status, 'REQUESTED');
     assert.equal(payload.appointment.customerName, 'Test Customer');
-    assert.equal(payload.appointment.startAt.toISOString(), '2026-11-01T04:00:00.000Z');
+    assert.equal(payload.appointment.startAt.toISOString(), '2099-11-01T04:00:00.000Z');
+    assert.equal(payload.appointment.durationMinutes, 30);
+    assert.equal(payload.appointment.endAt.toISOString(), '2099-11-01T04:30:00.000Z');
     assert.deepEqual(payload.appointment.services.map((service) => service.name), ['Hair Cut', 'Hair Spa']);
     assert.equal(payload.meta.protected, undefined);
     assert.equal(payload.appointment.history[0].actorType, 'PUBLIC');
@@ -161,16 +163,27 @@ test('public appointment submission ignores protected fields and creates normali
   }
 });
 
+test('public appointments cannot request an outside-hours override', async () => {
+  await withPublicAppointmentConfig([
+    { name: 'Appointment Time', fieldType: 'datetime-local', enabled: true },
+  ], async () => {
+    await assert.rejects(
+      buildPublicEnquiryPayload(publicAppointmentBody({ allowOutsideBusinessHours: true })),
+      (error) => error.code === 'appointment_override_not_allowed' && error.status === 403
+    );
+  });
+});
+
 test('public appointment resolves custom labels from configured canonical fields', async () => {
   await withPublicAppointmentConfig([
     { name: 'Name', labelOverride: 'Preferred Guest', fieldType: 'text', required: true, enabled: true },
     { name: 'Appointment Time', labelOverride: 'Preferred Time', fieldType: 'datetime-local', enabled: true },
   ], async () => {
     const payload = await buildPublicEnquiryPayload(publicAppointmentBody({
-      attributes: { 'Preferred Guest': '  Anu Rao ', 'Preferred Time': '2026-11-01T09:30' },
+      attributes: { 'Preferred Guest': '  Anu Rao ', 'Preferred Time': '2099-11-01T09:30' },
     }));
     assert.equal(payload.appointment.customerName, 'Anu Rao');
-    assert.equal(payload.appointment.startAt.toISOString(), '2026-11-01T04:00:00.000Z');
+    assert.equal(payload.appointment.startAt.toISOString(), '2099-11-01T04:00:00.000Z');
   });
 });
 
@@ -202,7 +215,7 @@ test('public appointment preserves required-name and valid-phone validation', as
     await assert.rejects(
       buildPublicEnquiryPayload(publicAppointmentBody({
         phone: '12345',
-        attributes: { 'Your Name': 'Anu Rao', 'Appointment Time': '2026-11-01T09:30' },
+        attributes: { 'Your Name': 'Anu Rao', 'Appointment Time': '2099-11-01T09:30' },
       })),
       (error) => error.code === 'invalid_appointment_customer' && /10-digit phone/i.test(error.message)
     );
@@ -225,7 +238,7 @@ test('new public ONLINE appointment remains visible through the vendor Calendar'
       const res = response();
       await controller.listAppointments({
         vendorWriteAuth: { vendorId: VENDOR_ID },
-        query: { vendorId: VENDOR_ID, date: '2026-11-01' },
+        query: { vendorId: VENDOR_ID, date: '2099-11-01' },
       }, res);
       assert.equal(res.statusCode, 200);
       assert.equal(calendarQuery.vendorId, VENDOR_ID);
@@ -257,6 +270,77 @@ test('authenticated vendor Calendar booking still requires a customer name', asy
     assert.equal(res.payload.code, 'invalid_appointment_customer');
   } finally {
     [DummyVendor.findById, Enquiry.findOne] = originals;
+  }
+});
+
+test('authorized manual outside-hours booking records server-calculated duration, end time and override', async () => {
+  const serviceId = '692403a24d4d3a1b6a7f0aeb';
+  const originals = [DummyVendor.findById, Vendor.findById, Enquiry.findOne, Enquiry.create, VendorMenuNode.findOne, VendorPriceNode.findOne];
+  let createdPayload;
+  DummyVendor.findById = () => queryResult({
+    _id: VENDOR_ID,
+    categoryId: CATEGORY_ID,
+    businessHours: [{ day: 'Sunday', hours: 'Closed' }],
+  });
+  Vendor.findById = () => queryResult(null);
+  Enquiry.findOne = () => ({ lean: async () => null });
+  Enquiry.create = async (payload) => { createdPayload = payload; return payload; };
+  VendorMenuNode.findOne = () => queryResult({ _id: serviceId, name: 'Hair Cut', pathNames: ['Hair'] });
+  VendorPriceNode.findOne = () => queryResult(null);
+  try {
+    const res = response();
+    await controller.createManualAppointment({
+      vendorWriteAuth: { authType: 'admin', vendorId: VENDOR_ID, admin: { id: 'admin-1' } },
+      body: {
+        submissionKey: 'manual-override-1', customerName: 'Anu Rao', phone: '9999999999',
+        startAt: '2099-11-01T09:30', durationMinutes: 45,
+        allowOutsideBusinessHours: true, outsideBusinessHoursReason: 'Owner confirmed',
+        services: [{ itemId: serviceId, quantity: 1 }],
+      },
+    }, res);
+    assert.equal(res.statusCode, 201);
+    assert.equal(createdPayload.appointment.durationMinutes, 45);
+    assert.equal(createdPayload.appointment.endAt.toISOString(), '2099-11-01T04:45:00.000Z');
+    assert.equal(createdPayload.appointment.schedulingOverride.outsideBusinessHours, true);
+    assert.equal(createdPayload.appointment.schedulingOverride.actorType, 'ADMIN');
+  } finally {
+    [DummyVendor.findById, Vendor.findById, Enquiry.findOne, Enquiry.create, VendorMenuNode.findOne, VendorPriceNode.findOne] = originals;
+  }
+});
+
+test('rescheduling recalculates end time and preserves optimistic version matching', async () => {
+  const originals = [DummyVendor.findById, Vendor.findById, Enquiry.findOne, Enquiry.findOneAndUpdate];
+  let updateFilter;
+  let updateDocument;
+  DummyVendor.findById = () => queryResult({ _id: VENDOR_ID, categoryId: CATEGORY_ID, businessHours: [] });
+  Vendor.findById = () => queryResult(null);
+  Enquiry.findOne = () => queryResult({
+    appointment: {
+      startAt: new Date('2099-11-01T04:00:00.000Z'),
+      endAt: null,
+      durationMinutes: null,
+      status: 'CONFIRMED',
+    },
+  });
+  Enquiry.findOneAndUpdate = (filter, update) => {
+    updateFilter = filter;
+    updateDocument = update;
+    return { lean: async () => ({ _id: 'appointment-1' }) };
+  };
+  try {
+    const res = response();
+    await controller.rescheduleAppointment({
+      params: { id: '692403a24d4d3a1b6a7f0ae7' },
+      vendorWriteAuth: { authType: 'vendor', vendorId: VENDOR_ID, customerId: 'owner-1' },
+      body: { startAt: '2099-11-01T10:00', durationMinutes: 60, version: 4 },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(updateFilter['appointment.version'], 4);
+    assert.equal(updateDocument.$set['appointment.durationMinutes'], 60);
+    assert.equal(updateDocument.$set['appointment.endAt'].toISOString(), '2099-11-01T05:30:00.000Z');
+    assert.equal(updateDocument.$push['appointment.history'].previousDurationMinutes, 30);
+  } finally {
+    [DummyVendor.findById, Vendor.findById, Enquiry.findOne, Enquiry.findOneAndUpdate] = originals;
   }
 });
 
@@ -337,6 +421,8 @@ test('enquiry and calendar routes require existing vendor ownership or admin aut
   assert.match(source, /appointments\/:id\/status'[\s\S]*requireOwnedDocumentVendorAccess\(Enquiry\)/);
   assert.match(source, /router\.put\('\/:id\/status', requireOwnedDocumentVendorAccess\(Enquiry\)/);
   assert.match(source, /router\.post\('\/', publicEnquiryLimiter, async/);
+  assert.match(source, /router\.get\('\/appointments\/availability', publicAvailabilityLimiter/);
+  assert.doesNotMatch(source, /router\.get\('\/appointments\/availability', publicEnquiryLimiter/);
 });
 
 test('vendor authorization rejects missing and cross-vendor sessions and accepts owned vendor', async () => {
@@ -345,7 +431,9 @@ test('vendor authorization rejects missing and cross-vendor sessions and accepts
   const originalFindOne = Session.findOne;
   const originalDummyExists = DummyVendor.exists;
   const originalVendorExists = Vendor.exists;
+  const originalJwtSecret = process.env.JWT_SECRET;
   const secret = process.env.JWT_SECRET || 'dev_jwt_secret_change_me';
+  process.env.JWT_SECRET = secret;
   const token = jwt.sign({ customerId, vendorId: VENDOR_ID }, secret);
   Session.findOne = () => ({ sort: () => ({ lean: async () => ({
     _id: '692403a24d4d3a1b6a7f0aea',
@@ -376,6 +464,8 @@ test('vendor authorization rejects missing and cross-vendor sessions and accepts
     Session.findOne = originalFindOne;
     DummyVendor.exists = originalDummyExists;
     Vendor.exists = originalVendorExists;
+    if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalJwtSecret;
   }
 });
 

@@ -48,7 +48,7 @@ import {
   ADMIN_OPEN_DASHBOARD_EVENT,
   ADMIN_OPEN_MENU_EVENT,
 } from "../utils/adminQuickActions";
-import { getVendorAuthHeaders } from "../utils/vendorAuth";
+import { getVendorAuthHeaders, getVendorAuthMethod } from "../utils/vendorAuth";
 import {
   matchesSearchText,
 } from "../utils/searchNormalization.mjs";
@@ -1619,7 +1619,7 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [pendingLoginDestination, setPendingLoginDestination] = useState(null);
   const pendingLoginDestinationRef = useRef(null);
   const [hasActiveVendorSession, setHasActiveVendorSession] = useState(false);
-  const [isAdminImpersonationSession, setIsAdminImpersonationSession] = useState(false);
+  const [canManageQuickLoginPasscode, setCanManageQuickLoginPasscode] = useState(false);
   const [showQuickLoginPasscodeModal, setShowQuickLoginPasscodeModal] = useState(false);
   const [quickLoginPasscode, setQuickLoginPasscode] = useState("");
   const [quickLoginConfirmPasscode, setQuickLoginConfirmPasscode] = useState("");
@@ -5701,11 +5701,13 @@ function ExploreContent({ onReady, onOpenServices }) {
       const isActive =
         Boolean(vendorToken) &&
         (!sessionVendorId || String(sessionVendorId) === resolvedVendorId);
-      const isAdminSession = isActive && localStorage.getItem("isAdminLogin") === "true";
+      const authMethod = isActive ? getVendorAuthMethod(resolvedVendorId) : "";
+      const canManagePasscode =
+        isActive && ["OTP", "ADMIN_IMPERSONATION"].includes(authMethod);
 
       setHasActiveVendorSession(isActive);
-      setIsAdminImpersonationSession(isAdminSession);
-      if (!isActive || isAdminSession) {
+      setCanManageQuickLoginPasscode(canManagePasscode);
+      if (!canManagePasscode) {
         resetQuickLoginPasscodeModal();
       }
     };
@@ -6439,7 +6441,7 @@ function ExploreContent({ onReady, onOpenServices }) {
         { id: "whatsapp-business", label: "WhatsApp Business", icon: "whatsapp", onSelect: () => setViewMode("whatsapp-business-dashboard") },
         { id: "whatsapp-marketing", label: "WhatsApp Marketing", icon: "marketing", onSelect: () => setViewMode("whatsapp-marketing-dashboard") },
         { id: "subscription", label: "Subscription", icon: "subscription", onSelect: () => setViewMode("subscription-dashboard") },
-        ...(!isAdminImpersonationSession
+        ...(canManageQuickLoginPasscode
           ? [{ id: "quick-login-passcode", label: "Quick Login Passcode", icon: "passcode", onSelect: openQuickLoginPasscodeSettings }]
           : []),
       ],
@@ -8499,7 +8501,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                     setViewMode("subscription-dashboard");
                   },
                 },
-                ...(!isAdminImpersonationSession
+                ...(canManageQuickLoginPasscode
                   ? [{
                       title: "Quick Login Passcode",
                       description: "Set or change your 4-digit passcode for faster login.",

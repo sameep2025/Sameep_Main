@@ -5,7 +5,10 @@ const XLSX = require("xlsx");
 
 const DummyVendor = require("../models/DummyVendor");
 const VendorMenuNode = require("../models/VendorMenuNode");
-const { requireVendorParamWriteAccess } = require("../utils/vendorWriteAuth");
+const {
+  requireVendorParamWriteAccess,
+  requireVendorSessionAuthMethod,
+} = require("../utils/vendorWriteAuth");
 const {
   refreshServiceMappingLifecycle,
   setServiceMappingLifecycle,
@@ -18,6 +21,11 @@ const {
 } = require("../utils/offerValidity");
 
 const router = express.Router();
+const requireAdminImpersonation = requireVendorSessionAuthMethod("ADMIN_IMPERSONATION");
+const requireAdminForExcelTree = (req, res, next) => {
+  if (req.body?.sourceType === "manual_upload") return next();
+  return requireAdminImpersonation(req, res, next);
+};
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -542,7 +550,7 @@ router.get("/:vendorId/flat", async (req, res) => {
   }
 });
 
-router.post("/:vendorId/import-excel", requireVendorParamWriteAccess(), upload.single("file"), async (req, res) => {
+router.post("/:vendorId/import-excel", requireVendorParamWriteAccess(), requireAdminImpersonation, upload.single("file"), async (req, res) => {
   try {
     const vendor = await ensureVendor(req.params.vendorId);
 
@@ -593,7 +601,7 @@ router.post("/:vendorId/import-excel", requireVendorParamWriteAccess(), upload.s
   }
 });
 
-router.post("/:vendorId/save-tree", requireVendorParamWriteAccess(), async (req, res) => {
+router.post("/:vendorId/save-tree", requireVendorParamWriteAccess(), requireAdminForExcelTree, async (req, res) => {
   try {
     const vendor = await ensureVendor(req.params.vendorId);
     const items = Array.isArray(req.body?.items) ? req.body.items : [];

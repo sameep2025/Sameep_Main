@@ -220,6 +220,33 @@ function requireVendorParamWriteAccess(paramName = "vendorId") {
   return requireVendorWriteAccess((req) => req.params[paramName]);
 }
 
+function requireVendorSessionAuthMethod(...allowedMethods) {
+  const allowed = new Set(
+    allowedMethods.flat().map((method) => String(method || "").trim()).filter(Boolean)
+  );
+
+  return (req, res, next) => {
+    const sessionAuth = req.vendorSessionAuth;
+    const scopedVendorId = normalizeId(req.vendorWriteAuth?.vendorId);
+    const sessionVendorId = normalizeId(sessionAuth?.vendorId);
+    const authMethod = String(sessionAuth?.authMethod || "").trim();
+
+    if (
+      req.vendorWriteAuth?.authType !== "vendor" ||
+      !sessionVendorId ||
+      sessionVendorId !== scopedVendorId ||
+      !allowed.has(authMethod)
+    ) {
+      return res.status(403).json({
+        message: "Admin impersonation session required",
+        code: "auth_method_forbidden",
+      });
+    }
+
+    return next();
+  };
+}
+
 function requireVendorBodyWriteAccess(fieldName = "vendorId") {
   return requireVendorWriteAccess((req) => req.body?.[fieldName]);
 }
@@ -315,6 +342,7 @@ module.exports = {
   validateVendorRequestFromExistingAuth,
   requireVendorWriteAccess,
   requireVendorParamWriteAccess,
+  requireVendorSessionAuthMethod,
   requireVendorBodyWriteAccess,
   requireVendorCreationAccess,
   requireOwnedDocumentVendorAccess,

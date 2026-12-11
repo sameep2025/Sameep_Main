@@ -1,6 +1,10 @@
 .appointment-calendar-dashboard-overlay { box-sizing: border-box; overflow-x: hidden; overscroll-behavior: contain; background: #080808 !important; isolation: isolate; }
 .appointment-calendar-dashboard-overlay .new-dashboard-shell { min-height: 100%; background: #080808; }
 .appointment-calendar { color: #f7f2e8; }
+.appointment-view-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.appointment-view-switcher { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid rgba(230,195,122,.2); border-radius: 11px; background: #111; }
+.appointment-calendar .appointment-view-switcher button { min-height: 38px; padding: 7px 11px; border-color: transparent; background: transparent; color: #bdb4a3; font-size: 12px; }
+.appointment-calendar .appointment-view-switcher button.selected { background: #e6c37a; color: #17120a; }
 .appointment-calendar-toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; margin-bottom: 16px; }
 .appointment-calendar-toolbar label, .appointment-form label { display: grid; gap: 6px; color: #e6c37a; font-weight: 700; }
 .appointment-calendar input, .appointment-calendar select, .appointment-calendar button { min-height: 44px; border: 1px solid rgba(230,195,122,.35); border-radius: 10px; background: #171717; color: #fff; padding: 10px 12px; }
@@ -31,6 +35,14 @@
 .appointment-day-summary span { display: grid; padding: 7px 9px; border: 1px solid rgba(230,195,122,.16); border-radius: 9px; background: #151515; text-align: center; }
 .appointment-day-summary b { color: #f2d188; font-size: 16px; }
 .appointment-day-summary small { color: #aaa; font-size: 10px; }
+.appointment-prominent-summary { margin: 0 0 10px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+.appointment-prominent-summary span { min-height: 66px; align-content: center; padding: 8px 10px; border-color: rgba(230,195,122,.23); }
+.appointment-prominent-summary b { font-size: clamp(24px, 3vw, 28px); line-height: 1; }
+.appointment-prominent-summary small { margin-top: 5px; color: #c6bfae; font-size: clamp(12px, 1.5vw, 13px); font-weight: 700; line-height: 1.15; }
+.appointment-prominent-summary .summary-requested { border-color: rgba(102,169,232,.36); }
+.appointment-prominent-summary .summary-requested b { color: #87bfea; }
+.appointment-prominent-summary .summary-confirmed { border-color: rgba(230,195,122,.38); }
+.appointment-prominent-summary .summary-confirmed b { color: #e6c37a; }
 .appointment-list { display: grid; gap: 7px; }
 .appointment-card { overflow: hidden; border: 1px solid rgba(230,195,122,.22); border-radius: 11px; background: #141414; }
 .appointment-card summary { display: grid; gap: 3px; padding: 9px 11px; cursor: pointer; list-style: none; }
@@ -41,16 +53,16 @@
 .appointment-card summary:focus-visible { outline: 2px solid #e6c37a; outline-offset: -2px; }
 .appointment-summary-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; color: #fff4dc; }
 .appointment-summary-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.appointment-summary-service, .appointment-summary-staff { overflow: hidden; color: #cfc8bb; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.appointment-summary-service, .appointment-summary-duration, .appointment-summary-staff { overflow: hidden; color: #cfc8bb; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.appointment-summary-duration { color: #d8bd82; font-size: 11px; }
 .appointment-summary-staff { color: #9f9789; font-size: 11px; }
 .appointment-status { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; background: rgba(230,195,122,.12); color: #e8cc91; font-size: 10px; font-weight: 800; }
 .appointment-card-details { display: grid; gap: 10px; padding: 10px 11px 11px; border-top: 1px solid rgba(230,195,122,.15); }
 .appointment-card-details p { display: flex; justify-content: space-between; gap: 12px; margin: 0; color: #cfc8bb; font-size: 12px; }
-.appointment-service-details > strong, .appointment-staff-control > span { display: block; margin-bottom: 5px; color: #e6c37a; font-size: 12px; }
+.appointment-service-details > strong { display: block; margin-bottom: 5px; color: #e6c37a; font-size: 12px; }
 .appointment-service-details ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .appointment-service-details li { display: grid; color: #eee6d8; font-size: 12px; }
 .appointment-service-details small { color: #918b80; }
-.appointment-staff-control { display: grid; }
 .appointment-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .appointment-actions button { min-height: 36px; padding: 7px 10px; font-size: 12px; }
 .appointment-actions .danger { border-color: #773535; background: #3b1717; color: #ffd7d7; }
@@ -63,8 +75,8 @@
 .appointment-booking-dialog > header p { margin: 0 0 2px; color: #e6c37a; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 .appointment-booking-dialog > header h2 { margin: 0; color: #fff8e8; font-size: clamp(20px, 4vw, 27px); }
 .appointment-calendar .appointment-close-button { min-width: 44px; padding: 0; border-color: rgba(230,195,122,.25); background: #1a1a1a; color: #f2d28e; font-size: 26px; line-height: 1; }
-.appointment-form { display: grid; gap: 16px; padding: 18px; }
-.appointment-form fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid rgba(230,195,122,.22); border-radius: 14px; background: #141414; }
+.appointment-form { display: grid; gap: 12px; padding: 16px; }
+.appointment-form fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid rgba(230,195,122,.22); border-radius: 14px; background: #141414; }
 .appointment-form legend { padding: 0 7px; color: #f4d58d; font-size: 14px; font-weight: 800; }
 .appointment-form label > span { display: flex; gap: 5px; align-items: baseline; }
 .appointment-form label small { color: #999; font-weight: 500; }
@@ -73,8 +85,78 @@
 .appointment-date-time input[type="date"], .appointment-date-time input[type="time"] { color-scheme: dark; accent-color: #e6c37a; cursor: pointer; }
 .appointment-date-time input[type="date"]::-webkit-calendar-picker-indicator, .appointment-date-time input[type="time"]::-webkit-calendar-picker-indicator { width: 20px; height: 20px; cursor: pointer; opacity: 1; filter: invert(86%) sepia(36%) saturate(662%) hue-rotate(352deg) brightness(96%) contrast(88%); }
 .appointment-date-time input[type="date"]::-webkit-date-and-time-value, .appointment-date-time input[type="time"]::-webkit-date-and-time-value { min-height: 22px; text-align: left; }
-.appointment-form footer { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; gap: 10px; margin: 0 -18px -18px; padding: 13px 18px; border-top: 1px solid rgba(230,195,122,.18); background: #101010; }
+.appointment-form footer { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 10px; margin: 0 -16px -16px; padding: 13px 16px max(13px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(230,195,122,.18); background: #101010; }
 .appointment-calendar .appointment-secondary-button { border-color: rgba(230,195,122,.3); background: transparent; color: #e6c37a; }
+.appointment-calendar .appointment-date-time-picker button:not(.selected) { background: #171717; color: #f4ead2; }
+.appointment-duration-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 11px; }
+.appointment-duration-row > * { min-width: 0; }
+.appointment-duration-row.has-custom-duration { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.appointment-end-preview { display: grid; align-content: center; gap: 4px; padding: 10px 12px; border: 1px solid rgba(230,195,122,.24); border-radius: 10px; background: #101010; }
+.appointment-end-preview span { color: #aaa; font-size: 11px; }
+.appointment-end-preview strong { color: #f4d58d; font-size: 13px; }
+.appointment-outside-hours-toggle { display: flex !important; grid-template-columns: none; align-items: center; gap: 9px !important; margin-top: 11px; padding: 9px 10px; border: 1px solid rgba(230,195,122,.24); border-radius: 10px; background: #101010; }
+.appointment-outside-hours-toggle input { flex: 0 0 auto; width: 20px; min-height: 20px; margin-top: 2px; accent-color: #e6c37a; }
+.appointment-outside-hours-toggle > span { display: grid !important; gap: 3px !important; }
+.appointment-reschedule-customer { margin: 0; color: #fff1cf; }
+.appointment-reschedule-dialog { width: min(720px, 100%); }
+.appointment-detail-dialog { width: min(620px, 100%); }
+.appointment-detail-content { display: grid; gap: 13px; padding: 16px; }
+.appointment-detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.appointment-detail-facts p, .appointment-detail-notes { display: grid; gap: 3px; margin: 0; padding: 10px; border: 1px solid rgba(230,195,122,.16); border-radius: 9px; background: #151515; }
+.appointment-detail-facts span, .appointment-detail-notes span { color: #9f9789; font-size: 10px; text-transform: uppercase; }
+.appointment-detail-facts strong, .appointment-detail-notes strong { overflow-wrap: anywhere; color: #f0e7d7; font-size: 13px; }
+
+.appointment-staff-selector { min-width: 0; }
+.appointment-form .appointment-staff-selector { padding: 10px 12px; }
+.appointment-staff-selector legend,
+.appointment-staff-label { color: #f4d58d; font-size: 13px; font-weight: 800; }
+.appointment-staff-selector legend small,
+.appointment-staff-label small { color: #999; font-weight: 500; }
+.appointment-staff-cards { display: flex; flex-wrap: wrap; gap: 7px; }
+.appointment-calendar .appointment-staff-cards button,
+.appointment-calendar .appointment-staff-search-trigger,
+.appointment-calendar .appointment-staff-search-menu button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-color: rgba(230,195,122,.24);
+  background: #1a1a1a;
+  color: #e7dfd0;
+  font-size: 12px;
+  text-align: left;
+}
+.appointment-staff-cards button svg,
+.appointment-staff-search-trigger svg,
+.appointment-staff-search-menu button svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.appointment-calendar .appointment-staff-cards button.selected,
+.appointment-calendar .appointment-staff-search-menu button[aria-selected="true"] {
+  border-color: #e6c37a;
+  background: #e6c37a;
+  color: #17120a;
+  box-shadow: 0 0 0 2px rgba(230,195,122,.15);
+}
+.appointment-staff-selector-search { position: relative; display: grid; gap: 6px; }
+.appointment-calendar .appointment-staff-search-trigger { width: 100%; justify-content: flex-start; }
+.appointment-staff-search-trigger span { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.appointment-staff-search-trigger b { flex: 0 0 auto; color: #e6c37a; font-size: 16px; }
+.appointment-staff-search-menu { position: relative; z-index: 2; display: grid; gap: 7px; padding: 8px; border: 1px solid rgba(230,195,122,.24); border-radius: 11px; background: #101010; box-shadow: 0 12px 28px rgba(0,0,0,.32); }
+.appointment-staff-search-menu > input { width: 100%; min-width: 0; }
+.appointment-staff-search-menu > div { display: grid; max-height: 220px; gap: 5px; overflow-y: auto; }
+.appointment-calendar .appointment-staff-search-menu button { width: 100%; }
+.appointment-staff-search-menu p { margin: 8px; color: #aaa; font-size: 12px; text-align: center; }
+.appointment-card-details > .appointment-staff-selector { padding-top: 2px; }
 
 .appointment-customer-lookup, .appointment-picker { position: relative; }
 .appointment-customer-results, .appointment-service-results { display: grid; gap: 6px; margin-top: 10px; }
@@ -108,8 +190,10 @@
   .appointment-booking-overlay { place-items: stretch; padding: 0; }
   .appointment-booking-dialog { width: 100%; max-height: 100dvh; min-height: 100dvh; border: 0; border-radius: 0; }
   .appointment-form-grid { grid-template-columns: 1fr; }
-  .appointment-form { padding: 14px; }
-  .appointment-form footer { bottom: -14px; margin: 0 -14px -14px; padding: 12px 14px max(12px, env(safe-area-inset-bottom)); }
+  .appointment-duration-row { grid-template-columns: 1fr; }
+  .appointment-duration-row.has-custom-duration { grid-template-columns: 1fr; }
+  .appointment-form { padding: 12px 14px 14px; }
+  .appointment-form footer { bottom: 0; margin: 0 -14px -14px; padding: 12px 14px max(12px, env(safe-area-inset-bottom)); }
   .appointment-service-results { max-height: 220px; }
   .appointment-month-card { padding: 9px; }
   .appointment-month-header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 7px; }
@@ -119,7 +203,11 @@
   .appointment-calendar .appointment-month-grid button { min-height: 44px; border-radius: 7px; }
   .appointment-day-heading { display: grid; }
   .appointment-day-summary { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .appointment-prominent-summary span { min-height: 64px; padding: 7px 5px; }
   .today-appointments-widget { left: 12px; right: 12px; bottom: 76px; justify-content: space-between; }
+  .appointment-view-header { align-items: stretch; flex-direction: column; }
+  .appointment-view-switcher { display: grid; grid-template-columns: 1fr 1fr; }
+  .appointment-view-header > button { width: 100%; }
 }
 
 @media (max-width: 430px) {
@@ -138,4 +226,7 @@
   .appointment-form fieldset { padding: 11px; }
   .appointment-form footer button { flex: 1; }
   .appointment-selected-service { align-items: flex-start; }
+  .appointment-staff-cards { gap: 6px; }
+  .appointment-calendar .appointment-staff-cards button { flex: 1 1 calc(50% - 6px); justify-content: flex-start; }
+  .appointment-detail-facts { grid-template-columns: 1fr; }
 }

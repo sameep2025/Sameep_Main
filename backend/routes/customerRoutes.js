@@ -456,7 +456,7 @@ router.post("/vendor-passcode", requireCustomerSession, async (req, res) => {
     const passcode = normalizeVendorPasscode(req.body?.passcode);
     const confirmPasscode = normalizeVendorPasscode(req.body?.confirmPasscode);
 
-    if (!customerId || !vendorId || !["OTP", "PASSCODE"].includes(authMethod)) {
+    if (!customerId || !vendorId || !["OTP", "ADMIN_IMPERSONATION"].includes(authMethod)) {
       return res.status(403).json({ message: "Vendor owner session required" });
     }
 

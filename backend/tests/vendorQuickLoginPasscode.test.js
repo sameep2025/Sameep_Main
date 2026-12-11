@@ -284,7 +284,7 @@ test("vendor passcode set/reset requires existing authenticated customer session
   assert.match(section, /req\.auth\?\.customerId/);
   assert.match(section, /req\.auth\?\.vendorId/);
   assert.match(section, /req\.auth\?\.authMethod/);
-  assert.match(section, /\["OTP", "PASSCODE"\]\.includes\(authMethod\)/);
+  assert.match(section, /\["OTP", "ADMIN_IMPERSONATION"\]\.includes\(authMethod\)/);
   assert.doesNotMatch(section, /req\.body\?\.vendorId/);
   assert.match(section, /DummyVendor\.findOne\(vendorQuery\)/);
   assert.match(section, /customerId/);
@@ -416,10 +416,10 @@ test("valid OTP-authenticated vendor session can set passcode as bcrypt hash", a
   });
 });
 
-test("passcode-authenticated vendor session can subsequently reset passcode", async () => {
+test("authorized admin impersonation can set vendor passcode as bcrypt hash", async () => {
   await withMockedPasscodeModels(async () => {
-    const state = installPasscodeSetMocks({ authMethod: "PASSCODE" });
-    const token = createToken({ authMethod: "PASSCODE" });
+    const state = installPasscodeSetMocks({ authMethod: "ADMIN_IMPERSONATION" });
+    const token = createToken({ authMethod: "ADMIN_IMPERSONATION" });
 
     const response = await postJson(
       "/api/customers/vendor-passcode",
@@ -428,6 +428,7 @@ test("passcode-authenticated vendor session can subsequently reset passcode", as
     );
 
     assert.equal(response.status, 200);
+    assert.equal(response.payload.success, true);
     assert.equal(await bcrypt.compare("9876", state.updateDoc.$set["vendorLogin.passcodeHash"]), true);
   });
 });
@@ -448,14 +449,14 @@ test("vendor passcode set rejects invalid formats without storing", async () => 
   }
 });
 
-test("unauthenticated, customer-portal, admin, and unclassified sessions cannot set passcode", async () => {
+test("unauthenticated, passcode, customer-portal, and unclassified sessions cannot set passcode", async () => {
   const unauthenticated = await postJson(
     "/api/customers/vendor-passcode",
     { passcode: "1234", confirmPasscode: "1234" }
   );
   assert.equal(unauthenticated.status, 401);
 
-  for (const authMethod of ["ADMIN_IMPERSONATION", "UNKNOWN"]) {
+  for (const authMethod of ["PASSCODE", "UNKNOWN"]) {
     await withMockedPasscodeModels(async () => {
       const state = installPasscodeSetMocks({ authMethod });
       const response = await postJson(
@@ -518,18 +519,20 @@ test("vendor passcode set derives vendor ownership from session and ignores body
   });
 });
 
-test("vendor cannot set another vendor's passcode when session-owned vendor lookup fails", async () => {
-  await withMockedPasscodeModels(async () => {
-    const state = installPasscodeSetMocks({ authMethod: "OTP", vendor: null });
-    const response = await postJson(
-      "/api/customers/vendor-passcode",
-      { passcode: "1234", confirmPasscode: "1234" },
-      createToken({ authMethod: "OTP" })
-    );
+test("OTP and admin sessions cannot set another vendor's passcode", async () => {
+  for (const authMethod of ["OTP", "ADMIN_IMPERSONATION"]) {
+    await withMockedPasscodeModels(async () => {
+      const state = installPasscodeSetMocks({ authMethod, vendor: null });
+      const response = await postJson(
+        "/api/customers/vendor-passcode",
+        { passcode: "1234", confirmPasscode: "1234" },
+        createToken({ authMethod })
+      );
 
-    assert.equal(response.status, 403);
-    assert.equal(state.updateDoc, null);
-  });
+      assert.equal(response.status, 403);
+      assert.equal(state.updateDoc, null);
+    });
+  }
 });
 
 test("correct mobile and vendor passcode succeeds, selects hash explicitly, and replaces matching session", async () => {

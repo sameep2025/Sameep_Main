@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import { openAdminDashboard } from "../../utils/adminQuickActions";
+import ContactSection from "../../Contact/Contact";
 import "./CatalogPreviewTemplate.css";
 
 const DEFAULT_NAV = [
@@ -405,6 +406,9 @@ export default function CatalogPreviewTemplate({
   const [activeSectionName, setActiveSectionName] = useState("");
   const [activeCardId, setActiveCardId] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const appointmentBookingEnabled =
+    category?.enquiryConfig?.enabled === true &&
+    String(category?.enquiryConfig?.enquiryType || "").trim().toLowerCase() === "appointment";
 
   const navItems = useMemo(() => {
     const webMenu = Array.isArray(category?.webMenu) ? category.webMenu : [];
@@ -866,6 +870,16 @@ export default function CatalogPreviewTemplate({
             </div>
           ) : null}
         </div>
+        {appointmentBookingEnabled && !hasVendorSession ? (
+          <div className="catalog-appointment-form">
+            <ContactSection
+              mode="inline"
+              sectionId="catalog-appointment-form"
+              title="Request Appointment"
+              submitLabel="Request Appointment"
+            />
+          </div>
+        ) : null}
       </section>
 
       <footer className="catalog-footer">

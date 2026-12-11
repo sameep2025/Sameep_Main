@@ -191,7 +191,20 @@ test("V2 navigation covers existing destinations and preserves conditional acces
   assert.match(explore, /id: "menu-pricing"[\s\S]*?handleOpenServices\("packages"\)/);
   assert.match(explore, /id: "profit-loss"[\s\S]*?setActiveRevenueTab\("profit-loss"\)/);
   assert.match(explore, /\.\.\.\(hrEnabled[\s\S]*?id: "staff"/);
-  assert.match(explore, /\.\.\.\(!isAdminImpersonationSession[\s\S]*?id: "quick-login-passcode"/);
+  assert.match(explore, /\.\.\.\(canManageQuickLoginPasscode[\s\S]*?id: "quick-login-passcode"/);
+});
+
+test("Quick Login Passcode settings follow the stored vendor JWT auth method", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+  const vendorAuth = read("app/utils/vendorAuth.js");
+
+  assert.match(explore, /getVendorAuthMethod\(resolvedVendorId\)/);
+  assert.match(explore, /\["OTP", "ADMIN_IMPERSONATION"\]\.includes\(authMethod\)/);
+  assert.match(explore, /setCanManageQuickLoginPasscode\(canManagePasscode\)/);
+  assert.match(explore, /if \(!canManagePasscode\) \{[\s\S]*?resetQuickLoginPasscodeModal\(\)/);
+  assert.doesNotMatch(explore, /!isAdminImpersonationSession[\s\S]*?quick-login-passcode/);
+  assert.match(vendorAuth, /export function getVendorAuthMethodFromToken/);
+  assert.match(vendorAuth, /decoded\?\.authMethod/);
 });
 
 test("mobile sidebar includes keyboard close, focus restoration and scroll locking", () => {

@@ -58,6 +58,13 @@ const publicEnquiryLimiter = createRateLimiter({
   keyGenerator: ipAndFieldsKey((req) => req.body?.vendorId),
 });
 
+const publicAvailabilityLimiter = createRateLimiter({
+  name: "public-appointment-availability",
+  windowMs: positiveInteger(process.env.PUBLIC_AVAILABILITY_RATE_LIMIT_WINDOW_MS, 10 * MINUTE),
+  max: positiveInteger(process.env.PUBLIC_AVAILABILITY_RATE_LIMIT_MAX, 60),
+  keyGenerator: ipAndFieldsKey((req) => req.query?.vendorId),
+});
+
 const analyticsIngestionLimiter = createRateLimiter({
   name: "analytics-ingestion",
   windowMs: MINUTE,
@@ -72,5 +79,6 @@ module.exports = {
   onboardingBypassLimiter,
   otpRequestLimiter,
   otpVerifyLimiter,
+  publicAvailabilityLimiter,
   publicEnquiryLimiter,
 };

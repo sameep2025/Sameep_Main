@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import "./PackagesPortal.css";
 import { useVendor } from "../context/VendorContext";
 import ItemGstConfiguration from "./ItemGstConfiguration";
-import { getVendorAuthHeaders } from "../utils/vendorAuth";
+import { getVendorAuthHeaders, getVendorAuthMethod } from "../utils/vendorAuth";
+
+function subscribeToVendorAuthChanges(callback) {
+  window.addEventListener("auth-changed", callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener("auth-changed", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 function fetchWithAuth(url, options = {}) {
   const sessionVendorId = localStorage.getItem("vendorSessionVendorId");
   const vendorToken = sessionVendorId ? localStorage.getItem(`vendorToken:${sessionVendorId}`) : "";
@@ -482,6 +492,12 @@ export default function PackagesPortal({ onClose, onLoaded, onPricingUpdated }) 
   const [importingMenuFile, setImportingMenuFile] = useState(false);
   const [menuImportMessage, setMenuImportMessage] = useState("");
   const [customForm, setCustomForm] = useState(defaultCustomForm());
+  const vendorAuthMethod = useSyncExternalStore(
+    subscribeToVendorAuthChanges,
+    () => getVendorAuthMethod(vendorId),
+    () => ""
+  );
+  const canImportMenuFromExcel = vendorAuthMethod === "ADMIN_IMPERSONATION";
 
   function toggleTerm(term) {
     setSelectedTerms(prev => {
@@ -709,6 +725,10 @@ if (missingLeafIds.length) {
     event.target.value = "";
 
     if (!file || !vendorId) return;
+    if (!canImportMenuFromExcel) {
+      setMenuImportMessage("Excel upload is available only to an authorized YNOT Admin.");
+      return;
+    }
 
     try {
       setImportingMenuFile(true);
@@ -1851,7 +1871,7 @@ async function updateService(service, status) {
           </div>
         </div>
 
-        {isSelfManagedVendor ? (
+        {isSelfManagedVendor && canImportMenuFromExcel ? (
           <div className="self-menu-import-card">
             <div>
               <div className="pricing-source-label">Menu Import</div>

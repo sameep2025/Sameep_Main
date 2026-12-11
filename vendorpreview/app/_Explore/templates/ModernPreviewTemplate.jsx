@@ -10,6 +10,7 @@ import {
 } from "../../utils/siteAnalytics";
 import { openAdminDashboard } from "../../utils/adminQuickActions";
 import { createEnquirySubmissionKey } from "../../utils/enquiryFlow";
+import AppointmentDateTimePicker from "../../components/appointments/AppointmentDateTimePicker";
 import "./ModernPreviewTemplate.css";
 
 const DEFAULT_NAV = [
@@ -1610,6 +1611,7 @@ export default function ModernPreviewTemplate({
     category?.id ||
     "";
   const isEnquiryFlowEnabled = Boolean(enquiryConfig?.enabled);
+  const isAppointmentFlow = String(enquiryConfig?.enquiryType || "").trim().toLowerCase() === "appointment";
   const enquiryTypeLabel = getEnquiryTypeLabel(enquiryConfig?.enquiryType);
   const activeEnquiryFields = useMemo(() => {
     if (!isEnquiryFlowEnabled) return [];
@@ -1729,6 +1731,17 @@ export default function ModernPreviewTemplate({
     if (invalidPhoneField) {
       setInquiryFeedback(`Please enter a valid 10-digit ${getEnquiryFieldLabel(invalidPhoneField)}.`);
       return;
+    }
+
+    if (isAppointmentFlow) {
+      const appointmentField = supportedEnquiryFields.find(
+        (field) => getEnquiryInputType(field?.fieldType) === "datetime-local"
+      );
+      const appointmentValue = splitDateTimeValue(dynamicInquiryValues[appointmentField?.name] || "");
+      if (!appointmentValue.date || !appointmentValue.time) {
+        setInquiryFeedback("Please select an appointment date and time.");
+        return;
+      }
     }
 
     if (requiresCartSelection && activeInquiryInterest === "no-cart-items") {
@@ -2553,6 +2566,20 @@ export default function ModernPreviewTemplate({
                           rows={4}
                           minLength={field?.rules?.minLength || undefined}
                           maxLength={field?.rules?.maxLength || undefined}
+                        />
+                      ) : isDateTimeField && isAppointmentFlow ? (
+                        <AppointmentDateTimePicker
+                          vendorId={vendorId}
+                          value={dateTimeValue}
+                          intervalMinutes={30}
+                          durationMinutes={30}
+                          idPrefix={`modern-${field.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()}`}
+                          onChange={({ date, time }) =>
+                            setDynamicInquiryValues((prev) => ({
+                              ...prev,
+                              [field.name]: mergeDateTimeValue(date, time),
+                            }))
+                          }
                         />
                       ) : isDateTimeField ? (
                         <div className="modern-datetime-input">

@@ -7,6 +7,10 @@ const Vendor = require('../models/Vendor');
 const VendorMenuNode = require('../models/VendorMenuNode');
 const VendorPriceNode = require('../models/VendorPriceNode');
 const VendorResource = require('../models/VendorResource');
+const {
+  DEFAULT_DURATION_MINUTES,
+  validateSchedule,
+} = require('./appointmentSchedulingPolicy');
 
 const APPOINTMENT_TIMEZONE = 'Asia/Kolkata';
 const IST_OFFSET_MINUTES = 330;
@@ -198,8 +202,8 @@ async function resolvePublicSubmissionContext(body = {}) {
   }
 
   const [dummyVendor, legacyVendor, dummyCategory, legacyCategory] = await Promise.all([
-    DummyVendor.findById(vendorId).select('_id categoryId status').lean(),
-    Vendor.findById(vendorId).select('_id categoryId status').lean(),
+    DummyVendor.findById(vendorId).select('_id categoryId status businessHours').lean(),
+    Vendor.findById(vendorId).select('_id categoryId status businessHours').lean(),
     DummyCategory.findById(categoryId).select('_id enquiryConfig').lean(),
     Category.findById(categoryId).select('_id').lean(),
   ]);
@@ -212,7 +216,7 @@ async function resolvePublicSubmissionContext(body = {}) {
 }
 
 async function buildPublicEnquiryPayload(body = {}) {
-  const { category, vendorId, categoryId } = await resolvePublicSubmissionContext(body);
+  const { vendor, category, vendorId, categoryId } = await resolvePublicSubmissionContext(body);
   const attributes = sanitizeAttributes(body.attributes);
   const meta = sanitizePublicMeta(body.meta);
   const phone = normalizePhone(body.phone || body.customerId);
@@ -250,8 +254,20 @@ async function buildPublicEnquiryPayload(body = {}) {
         'invalid_appointment_customer'
       );
     }
-    if (dateField?.rules?.noPastDates && startAt.getTime() < Date.now()) {
-      throw new AppointmentValidationError('Appointment time cannot be in the past', 'appointment_time_in_past');
+    if (body?.allowOutsideBusinessHours || body?.outsideBusinessHoursOverride) {
+      throw new AppointmentValidationError(
+        'Public appointments cannot override business hours',
+        'appointment_override_not_allowed',
+        403
+      );
+    }
+    const schedule = validateSchedule({
+      businessHours: vendor.businessHours,
+      startAt,
+      durationMinutes: DEFAULT_DURATION_MINUTES,
+    });
+    if (!schedule.ok) {
+      throw new AppointmentValidationError(schedule.message, schedule.code);
     }
     const maxDaysAheadRaw = dateField?.rules?.maxDaysAhead;
     const maxDaysAhead = Number(maxDaysAheadRaw);
@@ -271,6 +287,8 @@ async function buildPublicEnquiryPayload(body = {}) {
       source: 'ONLINE',
       submissionKey,
       startAt,
+      durationMinutes: schedule.durationMinutes,
+      endAt: schedule.endAt,
       timezone: APPOINTMENT_TIMEZONE,
       status: 'REQUESTED',
       customerName,

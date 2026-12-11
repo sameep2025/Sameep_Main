@@ -649,6 +649,11 @@
   padding: 30px;
 }
 
+.catalog-appointment-form {
+  margin-top: 18px;
+  min-width: 0;
+}
+
 .catalog-contact-card p {
   color: var(--catalog-muted);
   line-height: 1.7;

@@ -55,11 +55,13 @@ function createRateLimiter({ name, windowMs, max, keyGenerator = requestIp }) {
     setHeader("RateLimit-Reset", String(Math.ceil(state.resetAt / 1000)));
 
     if (state.count > max) {
-      setHeader("Retry-After", String(Math.max(Math.ceil((state.resetAt - now) / 1000), 1)));
+      const retryAfterSeconds = Math.max(Math.ceil((state.resetAt - now) / 1000), 1);
+      setHeader("Retry-After", String(retryAfterSeconds));
       return res.status(429).json({
         success: false,
         message: "Too many requests. Please try again later.",
         code: "rate_limited",
+        retryAfterSeconds,
       });
     }
 
