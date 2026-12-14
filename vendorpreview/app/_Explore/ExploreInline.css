@@ -1472,40 +1472,89 @@
 
 .quick-billing-customer-summary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, auto) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, auto) auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-bottom: 10px;
-  padding: 9px 10px;
+  padding: 11px 12px;
   border: 1px solid rgba(245, 217, 122, 0.3);
   border-radius: 12px;
   background: rgba(10, 11, 13, 0.94);
 }
 
-.quick-billing-customer-summary-copy,
-.quick-billing-customer-summary-meta {
-  display: grid;
-  gap: 2px;
+.quick-billing-customer-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
-.quick-billing-customer-summary-copy > span,
-.quick-billing-customer-summary-copy small,
-.quick-billing-customer-summary-meta span {
-  color: rgba(255, 255, 255, 0.58);
-  font-size: 10px;
+.quick-billing-customer-icon {
+  display: inline-grid;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid rgba(245, 217, 122, 0.42);
+  border-radius: 50%;
+  background: rgba(230, 195, 122, 0.12);
+  color: #f5d97a;
+  font-size: 22px;
+}
+
+.quick-billing-customer-summary-copy,
+.quick-billing-customer-summary-meta {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.quick-billing-customer-summary-copy > span {
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.quick-billing-customer-summary-copy small {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quick-billing-customer-summary-copy strong {
   overflow: hidden;
   color: #fff;
-  font-size: 13px;
+  font-size: 22px;
+  font-weight: 850;
+  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .quick-billing-customer-summary-meta {
-  justify-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.quick-billing-customer-summary-meta span {
+  padding: 4px 7px;
+  border: 1px solid rgba(245, 217, 122, 0.2);
+  border-radius: 999px;
+  background: rgba(245, 217, 122, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.quick-billing-customer-summary > button {
+  white-space: nowrap;
 }
 
 .quick-billing-customer-details {
@@ -1868,12 +1917,29 @@
 
   .quick-billing-customer-summary {
     grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .quick-billing-customer-icon {
+    flex-basis: 38px;
+    width: 38px;
+    height: 38px;
+    font-size: 20px;
+  }
+
+  .quick-billing-customer-summary-copy strong {
+    font-size: 19px;
+  }
+
+  .quick-billing-customer-summary-copy small {
+    font-size: 14px;
   }
 
   .quick-billing-customer-summary-meta {
     grid-column: 1 / -1;
     grid-row: 2;
-    justify-items: start;
+    justify-content: flex-start;
   }
 
   .quick-billing-package-shortcut {

@@ -77,3 +77,14 @@ test("customer-first controls remain compact on mobile without changing sticky c
   assert.match(css, /@media \(max-width: 768px\)[\s\S]*\.quick-billing-customer-summary/);
   assert.match(css, /\.menu-mobile-cart-pill/);
 });
+
+test("selected customer panel emphasizes identity without changing customer selection", () => {
+  assert.match(source, /className="quick-billing-customer-icon"/);
+  assert.match(source, /<LuUserRound \/>/);
+  assert.match(source, /Change Customer/);
+  assert.match(source, /onClick=\{\(\) => handleBillingCustomerInputChange\(""\)\}/);
+  assert.match(css, /\.quick-billing-customer-summary-copy strong\s*\{[\s\S]*font-size:\s*22px/);
+  assert.match(css, /@media \(max-width: 768px\)[\s\S]*\.quick-billing-customer-summary-copy strong\s*\{[\s\S]*font-size:\s*19px/);
+  assert.match(css, /\.quick-billing-customer-summary-copy small\s*\{[\s\S]*font-size:\s*15px/);
+  assert.match(css, /text-overflow:\s*ellipsis/);
+});

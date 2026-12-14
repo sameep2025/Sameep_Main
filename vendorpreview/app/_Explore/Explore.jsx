@@ -9,6 +9,7 @@ import HeroSection from "../Hero/Hero";
 import { API_BASE_URL } from "../../config";
 // adjust path if needed: ../config or ../../config
 import { Suspense } from "react";
+import { LuUserRound } from "react-icons/lu";
 import ResourceButton from "./components/ResourceButton";
 import ProfileDashboard from "../components/dashboard/ProfileDashboard";
 import MyStylists from "../components/dashboard/MyStylist";
@@ -2081,10 +2082,15 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (customerId) {
       return (
         <section className={`quick-billing-customer-summary${customerFirst ? " customer-first" : ""}`}>
-          <div className="quick-billing-customer-summary-copy">
-            <span>Selected Customer</span>
-            <strong>{customerName || "Customer"}</strong>
-            <small>+91 {customerMobile}</small>
+          <div className="quick-billing-customer-identity">
+            <span className="quick-billing-customer-icon" aria-hidden="true">
+              <LuUserRound />
+            </span>
+            <div className="quick-billing-customer-summary-copy">
+              <span>Selected Customer</span>
+              <strong title={customerName || "Customer"}>{customerName || "Customer"}</strong>
+              <small>+91 {customerMobile}</small>
+            </div>
           </div>
           <div className="quick-billing-customer-summary-meta">
             {loyaltyWalletStatus === "ready" ? <span>{availablePoints} loyalty points</span> : null}
@@ -2092,7 +2098,7 @@ function ExploreContent({ onReady, onOpenServices }) {
             {valueWalletCount > 0 ? <span>{valueWalletCount} prepaid wallet{valueWalletCount === 1 ? "" : "s"} available</span> : null}
           </div>
           <button type="button" onClick={() => handleBillingCustomerInputChange("")}>
-            Change
+            Change Customer
           </button>
         </section>
       );
