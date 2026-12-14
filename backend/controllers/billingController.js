@@ -81,6 +81,9 @@ const {
   normalizeRetailBillingItems,
 } = require("../services/inventoryRetailBillingService");
 const {
+  buildInternalBillingOperator,
+} = require("../services/billingOperatorAttributionService");
+const {
   buildPublicBillPath,
   buildPublicBillUrl,
   createBillAccessToken,
@@ -1434,6 +1437,7 @@ async function buildVendorHistoricalBillResponse(bill, { includeInventoryMovemen
     status: bill.status,
     createdAt: bill.createdAt || null,
     completedAt: effectiveCompletedAt || bill.completedAt || bill.createdAt || null,
+    billedBy: buildInternalBillingOperator(bill.billedBy),
     cancellation: {
       reason: bill.cancellationReason || "",
       note: bill.cancellationNote || "",
@@ -1513,6 +1517,7 @@ function buildVendorBillListItem({ bill, transaction = null, customerPhone = "" 
     status: bill.status,
     createdAt: bill.createdAt || null,
     completedAt: effectiveCompletedAt || bill.completedAt || bill.createdAt || null,
+    billedBy: buildInternalBillingOperator(bill.billedBy),
     billingMode: bill.billingMode || "",
     phone: customerPhone || "Walk-in",
     total: financials.netCollected,
@@ -2742,6 +2747,7 @@ exports.completeBillingSession = async (req, res) => {
       const billingUpdate = {
         status: "COMPLETED",
         completedAt,
+        ...(req.billingOperator ? { billedBy: req.billingOperator } : {}),
         paymentMode: paymentAllocation.paymentMode,
         paymentBreakdown: paymentAllocation.paymentBreakdown,
         totalAmount: gstInvoiceSnapshot

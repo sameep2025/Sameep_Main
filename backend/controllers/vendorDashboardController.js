@@ -7,6 +7,9 @@ const VendorCustomerProfile = require("../models/VendorCustomerProfile");
 const { calculateMembershipBillingPreview } = require("../utils/membershipBillingCalculator");
 const { getStoredPaymentAllocation } = require("../services/paymentAllocationService");
 const {
+  buildInternalBillingOperator,
+} = require("../services/billingOperatorAttributionService");
+const {
   StylistRevenueAllocationError,
   expandStylistRevenueLine,
   reconcileStylistBillRevenue,
@@ -1185,6 +1188,7 @@ exports.getBillsDrilldown = async (req, res) => {
         paymentMode: normalizedPaymentMode,
         paymentModeLabel: getPaymentModeLabel(normalizedPaymentMode),
         paymentBreakdown: paymentAllocation.paymentBreakdown,
+        billedBy: buildInternalBillingOperator(bill.billedBy),
         items: bill.items || bill.cartItems || [],
         createdAt: bill.createdAt,
         phone: customerDisplay.phone,

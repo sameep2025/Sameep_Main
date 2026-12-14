@@ -30,6 +30,11 @@ import InventoryDashboard from "../components/dashboard/InventoryDashboard";
 import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
 import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
 import AdminDashboardV2 from "../components/dashboard/AdminDashboardV2.jsx";
+import {
+  applyDashboardPermissions,
+  hasDashboardPermission,
+  normalizeDashboardPermissions,
+} from "../components/dashboard/dashboardPermissions.mjs";
 import GstReports from "../components/dashboard/GstReports";
 import AppointmentCalendar, { TodayAppointmentsWidget } from "../components/dashboard/AppointmentCalendar";
 import { useSearchParams } from "next/navigation";
@@ -48,6 +53,10 @@ import {
   ADMIN_OPEN_DASHBOARD_EVENT,
   ADMIN_OPEN_MENU_EVENT,
 } from "../utils/adminQuickActions";
+import {
+  isRecentIntentionalLogout,
+  markIntentionalLogout,
+} from "../utils/sessionRevalidation.mjs";
 import { getVendorAuthHeaders, getVendorAuthMethod } from "../utils/vendorAuth";
 import {
   matchesSearchText,
@@ -80,6 +89,11 @@ import {
   normalizeQuickBillingCustomerSearch,
   validateQuickBillingCustomerSearch,
 } from "./quickBillingCustomerUi.mjs";
+import {
+  buildCustomerProfilePatch,
+  formatCustomerMonthDayInput,
+  validateCustomerMonthDay,
+} from "./quickBillingCustomerProfile.mjs";
 import MultiStylistSelector from "./components/MultiStylistSelector";
 import QuickBillingInventoryConsumption from "./components/QuickBillingInventoryConsumption";
 import { inventoryRequest } from "../components/dashboard/inventoryApi";
@@ -93,6 +107,7 @@ import {
 } from "./quickBillingRetailUi.mjs";
 import {
   getCartStylistAllocationError,
+  isBillingStylistSelectable,
   serializeStylistAllocations,
   toggleStylistAllocation,
   updateStylistAllocationPercent,
@@ -1467,10 +1482,16 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [billingCustomerIsNew, setBillingCustomerIsNew] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [loadedCustomerName, setLoadedCustomerName] = useState("");
+  const [customerBirthday, setCustomerBirthday] = useState("");
+  const [loadedCustomerBirthday, setLoadedCustomerBirthday] = useState("");
+  const [customerAnniversary, setCustomerAnniversary] = useState("");
+  const [loadedCustomerAnniversary, setLoadedCustomerAnniversary] = useState("");
   const [customerNameStatus, setCustomerNameStatus] = useState("");
   const customerMobileLookupRef = useRef("");
   const customerVerificationRequestRef = useRef(0);
   const customerNameRequestRef = useRef(0);
+  const customerProfileEditRevisionRef = useRef(0);
+  const customerProfileMobileRevisionRef = useRef(0);
   const [availablePoints, setAvailablePoints] = useState(0);
   const [redeemPoints, setRedeemPoints] = useState(0);
   const [earnPoints, setEarnPoints] = useState(0);
@@ -1522,31 +1543,55 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [showLogin, setShowLogin] = useState(false);
   const [isCustomerLoggedIn, setIsCustomerLoggedIn] = useState(false);
   const [showSessionExpiredPopup, setShowSessionExpiredPopup] = useState(false);
-  const vendorLogout = () => {
+  const vendorLogout = async () => {
     if (typeof window === "undefined") return;
 
-    const sessionVendorId = localStorage.getItem("vendorSessionVendorId");
-    if (sessionVendorId) {
-      localStorage.removeItem(`vendorToken:${sessionVendorId}`);
-    }
+    const sessionVendorId = String(localStorage.getItem("vendorSessionVendorId") || vendorId || "");
+    const vendorToken = sessionVendorId
+      ? localStorage.getItem(`vendorToken:${sessionVendorId}`)
+      : null;
+    const activeToken = vendorToken || localStorage.getItem("authToken");
+    const intentionalLogoutAt = Date.now();
+    markIntentionalLogout(localStorage, intentionalLogoutAt);
+
+    const logoutRequest = activeToken
+      ? fetch(`${API_BASE_URL}/api/customers/logout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: activeToken }),
+          keepalive: true,
+        }).catch(() => null)
+      : Promise.resolve(null);
+
+    if (sessionVendorId) localStorage.removeItem(`vendorToken:${sessionVendorId}`);
+    if (vendorId) localStorage.removeItem(`vendorToken:${vendorId}`);
+    if (localStorage.getItem("authToken") === activeToken) localStorage.removeItem("authToken");
 
     localStorage.removeItem("vendorSessionVendorId");
     localStorage.removeItem("vendorLoginTime");
     localStorage.removeItem("sessionDeviceId");
-
-    Object.keys(localStorage).forEach((key) => {
-      if (key.startsWith("vendorToken:")) {
-        localStorage.removeItem(key);
-      }
-    });
+    localStorage.removeItem("userType");
 
     pendingLoginDestinationRef.current = null;
     setPendingLoginDestination(null);
     setPendingAction(null);
+    setHasActiveVendorSession(false);
+    setVendorSessionPrincipal("");
+    setAuthenticatedOperator(null);
+    setStaffDashboardPermissions([]);
+    setStaffPermissionsLoaded(false);
+    setCanManageQuickLoginPasscode(false);
+    setShowSessionExpiredPopup(false);
     resetBillingState();
     setViewMode("preview");
     window.dispatchEvent(new Event("storage"));
     window.dispatchEvent(new Event("auth-changed"));
+    window.setTimeout(() => {
+      if (localStorage.getItem("ynotIntentionalLogoutAt") === String(intentionalLogoutAt)) {
+        localStorage.removeItem("ynotIntentionalLogoutAt");
+      }
+    }, 5000);
+    await logoutRequest;
   };
   const getStoredViewMode = () => {
     if (typeof window === "undefined") return "preview";
@@ -1578,6 +1623,10 @@ function ExploreContent({ onReady, onOpenServices }) {
 
   useEffect(() => {
     const handleSessionExpired = () => {
+      if (isRecentIntentionalLogout(localStorage)) {
+        setShowSessionExpiredPopup(false);
+        return;
+      }
       vendorLogout();
       resetQuickLoginPasscodeModal();
       setShowSessionExpiredPopup(true);
@@ -1619,6 +1668,11 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [pendingLoginDestination, setPendingLoginDestination] = useState(null);
   const pendingLoginDestinationRef = useRef(null);
   const [hasActiveVendorSession, setHasActiveVendorSession] = useState(false);
+  const [vendorSessionPrincipal, setVendorSessionPrincipal] = useState("");
+  const [authenticatedOperator, setAuthenticatedOperator] = useState(null);
+  const [staffDashboardPermissions, setStaffDashboardPermissions] = useState([]);
+  const [staffPermissionsLoaded, setStaffPermissionsLoaded] = useState(false);
+  const [sessionContextRefresh, setSessionContextRefresh] = useState(0);
   const [canManageQuickLoginPasscode, setCanManageQuickLoginPasscode] = useState(false);
   const [showQuickLoginPasscodeModal, setShowQuickLoginPasscodeModal] = useState(false);
   const [quickLoginPasscode, setQuickLoginPasscode] = useState("");
@@ -1795,6 +1849,8 @@ function ExploreContent({ onReady, onOpenServices }) {
     customerSearchRequestRef.current += 1;
     customerVerificationRequestRef.current += 1;
     customerNameRequestRef.current += 1;
+    customerProfileEditRevisionRef.current += 1;
+    customerProfileMobileRevisionRef.current = customerProfileEditRevisionRef.current;
     loyaltyWalletRequestRef.current += 1;
     prepaidWalletRequestRef.current += 1;
     selectedBillingCustomerLabelRef.current = "";
@@ -1815,6 +1871,10 @@ function ExploreContent({ onReady, onOpenServices }) {
     setLoyaltyWalletError("");
     setCustomerName("");
     setLoadedCustomerName("");
+    setCustomerBirthday("");
+    setLoadedCustomerBirthday("");
+    setCustomerAnniversary("");
+    setLoadedCustomerAnniversary("");
     setCustomerNameStatus("");
     setMembershipPreview(null);
     setMembershipPreviewResolvedKey("");
@@ -1839,6 +1899,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (!vendorId || !mobile || mobile.length !== 10 || !resolvedCustomerId) return;
     const requestId = customerNameRequestRef.current + 1;
     const expectedVendorId = String(vendorId);
+    const expectedEditRevision = customerProfileMobileRevisionRef.current;
     customerNameRequestRef.current = requestId;
     const vendorToken =
       typeof window !== "undefined"
@@ -1847,7 +1908,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (!vendorToken) return;
 
     try {
-      setCustomerNameStatus("Loading saved name...");
+      setCustomerNameStatus("Loading saved details...");
       const res = await fetch(
         `${API_BASE_URL}/api/vendor/dashboard/customer/profile?vendorId=${encodeURIComponent(vendorId)}&phone=${encodeURIComponent(`91${mobile}`)}`,
         {
@@ -1862,16 +1923,26 @@ function ExploreContent({ onReady, onOpenServices }) {
       if (
         customerNameRequestRef.current !== requestId ||
         customerMobileLookupRef.current !== mobile ||
+        customerProfileEditRevisionRef.current !== expectedEditRevision ||
         String(vendorIdRef.current || "") !== expectedVendorId
       ) return;
       const nextName = String(json?.data?.name || "");
+      const nextBirthday = String(json?.data?.birthdayMonthDay || "");
+      const nextAnniversary = String(json?.data?.anniversaryMonthDay || "");
       setCustomerName(nextName);
       setLoadedCustomerName(nextName);
-      setCustomerNameStatus(nextName ? "Saved name loaded" : "");
-    } catch (error) {
+      setCustomerBirthday(nextBirthday);
+      setLoadedCustomerBirthday(nextBirthday);
+      setCustomerAnniversary(nextAnniversary);
+      setLoadedCustomerAnniversary(nextAnniversary);
+      setCustomerNameStatus(
+        nextName || nextBirthday || nextAnniversary ? "Saved details loaded" : ""
+      );
+    } catch {
       if (
         customerNameRequestRef.current === requestId &&
         customerMobileLookupRef.current === mobile &&
+        customerProfileEditRevisionRef.current === expectedEditRevision &&
         String(vendorIdRef.current || "") === expectedVendorId
       ) {
         setCustomerNameStatus("");
@@ -1880,9 +1951,20 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const saveVendorCustomerNameIfNeeded = async ({ vendorToken }) => {
-    const trimmedName = customerName.trim().replace(/\s+/g, " ");
-    const previousName = loadedCustomerName.trim().replace(/\s+/g, " ");
-    if (!vendorId || !customerId || !trimmedName || trimmedName === previousName) return;
+    const profileChanges = buildCustomerProfilePatch({
+      current: {
+        name: customerName,
+        birthdayMonthDay: customerBirthday,
+        anniversaryMonthDay: customerAnniversary,
+      },
+      loaded: {
+        name: loadedCustomerName,
+        birthdayMonthDay: loadedCustomerBirthday,
+        anniversaryMonthDay: loadedCustomerAnniversary,
+      },
+    });
+    if (!profileChanges.valid) throw new Error(profileChanges.error);
+    if (!vendorId || !customerId || !Object.keys(profileChanges.patch).length) return;
 
     const res = await fetch(`${API_BASE_URL}/api/vendor/dashboard/customer/profile`, {
       method: "PATCH",
@@ -1893,14 +1975,16 @@ function ExploreContent({ onReady, onOpenServices }) {
       body: JSON.stringify({
         vendorId,
         customerId,
-        name: trimmedName,
+        ...profileChanges.patch,
       }),
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
-      throw new Error(json?.message || "Unable to save customer name");
+      throw new Error(json?.message || "Unable to save customer details");
     }
-    setLoadedCustomerName(json?.data?.name || trimmedName);
+    setLoadedCustomerName(String(json?.data?.name || ""));
+    setLoadedCustomerBirthday(String(json?.data?.birthdayMonthDay || ""));
+    setLoadedCustomerAnniversary(String(json?.data?.anniversaryMonthDay || ""));
   };
 
   const selectBillingCustomerSearchResult = (result) => {
@@ -1908,6 +1992,8 @@ function ExploreContent({ onReady, onOpenServices }) {
     const localPhone = digits.startsWith("91") && digits.length > 10 ? digits.slice(2) : digits;
     const nextMobile = localPhone.slice(-10);
     const nextName = String(result?.name || "");
+    const nextBirthday = String(result?.birthdayMonthDay || "");
+    const nextAnniversary = String(result?.anniversaryMonthDay || "");
     const nextCustomerId = result?.customerId || null;
     if (!/^\d{10}$/.test(nextMobile)) return;
     const customerChanged =
@@ -1921,6 +2007,8 @@ function ExploreContent({ onReady, onOpenServices }) {
 
     const selectedLabel = nextName ? `${nextName} ${nextMobile}` : nextMobile;
     customerSearchRequestRef.current += 1;
+    customerProfileEditRevisionRef.current += 1;
+    customerProfileMobileRevisionRef.current = customerProfileEditRevisionRef.current;
     selectedBillingCustomerLabelRef.current = selectedLabel;
     setCustomerSearch(selectedLabel);
     setCustomerSearchOpen(false);
@@ -1930,7 +2018,13 @@ function ExploreContent({ onReady, onOpenServices }) {
     customerMobileLookupRef.current = nextMobile;
     setCustomerName(nextName);
     setLoadedCustomerName(nextName);
-    setCustomerNameStatus(nextName ? "Saved name loaded" : "");
+    setCustomerBirthday(nextBirthday);
+    setLoadedCustomerBirthday(nextBirthday);
+    setCustomerAnniversary(nextAnniversary);
+    setLoadedCustomerAnniversary(nextAnniversary);
+    setCustomerNameStatus(
+      nextName || nextBirthday || nextAnniversary ? "Saved details loaded" : ""
+    );
     setCustomerId(nextCustomerId);
     if (customerChanged) {
       setMembershipPreview(null);
@@ -2074,6 +2168,66 @@ function ExploreContent({ onReady, onOpenServices }) {
         </div>
       ) : null}
     </div>
+    );
+  };
+
+  const renderBillingCustomerDetails = () => {
+    if (!customerMobile || customerMobile.length !== 10) return null;
+
+    const birthdayValidation = validateCustomerMonthDay(customerBirthday, "Birthday");
+    const anniversaryValidation = validateCustomerMonthDay(customerAnniversary, "Anniversary");
+    const updateProfileField = (setter, value) => {
+      customerProfileEditRevisionRef.current += 1;
+      setter(value);
+      setCustomerNameStatus("");
+    };
+
+    return (
+      <section className="quick-billing-customer-details" aria-label="Customer details">
+        <label className="quick-billing-customer-detail full-width">
+          <span>Customer Name {billingCustomerIsNew ? "(optional)" : ""}</span>
+          <input
+            value={customerName}
+            onChange={(event) => updateProfileField(setCustomerName, event.target.value)}
+            placeholder="Optional customer name"
+            maxLength={100}
+            autoComplete="name"
+          />
+        </label>
+        <label className="quick-billing-customer-detail">
+          <span>Birthday <small>(optional)</small></span>
+          <input
+            value={customerBirthday}
+            onChange={(event) =>
+              updateProfileField(setCustomerBirthday, formatCustomerMonthDayInput(event.target.value))
+            }
+            placeholder="MM/DD"
+            inputMode="numeric"
+            maxLength={5}
+            aria-invalid={!birthdayValidation.valid}
+          />
+          {!birthdayValidation.valid ? <small className="error">{birthdayValidation.error}</small> : null}
+        </label>
+        <label className="quick-billing-customer-detail">
+          <span>Anniversary <small>(optional)</small></span>
+          <input
+            value={customerAnniversary}
+            onChange={(event) =>
+              updateProfileField(setCustomerAnniversary, formatCustomerMonthDayInput(event.target.value))
+            }
+            placeholder="MM/DD"
+            inputMode="numeric"
+            maxLength={5}
+            aria-invalid={!anniversaryValidation.valid}
+          />
+          {!anniversaryValidation.valid ? (
+            <small className="error">{anniversaryValidation.error}</small>
+          ) : null}
+        </label>
+        {customerNameStatus ? (
+          <div className="quick-billing-customer-detail-status">{customerNameStatus}</div>
+        ) : null}
+      </section>
     );
   };
 
@@ -2361,7 +2515,12 @@ function ExploreContent({ onReady, onOpenServices }) {
       localStorage.setItem("authToken", data.token);
     }
     localStorage.setItem("vendorLoginTime", String(Date.now()));
-    localStorage.setItem("userType", "vendor");
+    localStorage.setItem("userType", data?.role === "staff" ? "staff" : "vendor");
+    setVendorSessionPrincipal(data?.role === "staff" ? "STAFF" : "OWNER");
+    setStaffDashboardPermissions(
+      data?.role === "staff" ? normalizeDashboardPermissions(data?.permissions) : []
+    );
+    setStaffPermissionsLoaded(true);
     if (vendorId) {
       localStorage.setItem("vendorSessionVendorId", String(vendorId));
     }
@@ -3344,8 +3503,8 @@ function ExploreContent({ onReady, onOpenServices }) {
     () => singularizeHumanResourceLabel(hrPluralLabel),
     [hrPluralLabel]
   );
-  const hrDashboardTitle = `My ${hrPluralLabel}`;
-  const hrDashboardDescription = `View and manage ${resources.length} ${hrPluralLabel.toLowerCase()} records.`;
+  const hrDashboardTitle = "My Staff";
+  const hrDashboardDescription = `View and manage ${resources.length} staff records.`;
   const hrSelectorLabel = hrSingularLabel;
   const hrPerformanceTitle = `${hrSingularLabel} Performance`;
   const renderPaymentModeSelector = () => {
@@ -5121,6 +5280,8 @@ function ExploreContent({ onReady, onOpenServices }) {
     customerSearchRequestRef.current += 1;
     customerVerificationRequestRef.current += 1;
     customerNameRequestRef.current += 1;
+    customerProfileEditRevisionRef.current += 1;
+    customerProfileMobileRevisionRef.current = customerProfileEditRevisionRef.current;
     membershipPreviewRequestRef.current += 1;
     gstPreviewRequestRef.current += 1;
     loyaltyWalletRequestRef.current += 1;
@@ -5141,6 +5302,10 @@ function ExploreContent({ onReady, onOpenServices }) {
     selectedBillingCustomerLabelRef.current = "";
     setCustomerName("");
     setLoadedCustomerName("");
+    setCustomerBirthday("");
+    setLoadedCustomerBirthday("");
+    setCustomerAnniversary("");
+    setLoadedCustomerAnniversary("");
     setCustomerNameStatus("");
     setMobile("");
     setAvailablePoints(0);
@@ -5293,6 +5458,25 @@ function ExploreContent({ onReady, onOpenServices }) {
     if (customerMobile && !customerId) {
       alert("Unable to verify this customer mobile number. Please try again.");
       return;
+    }
+
+    if (customerId) {
+      const profileValidation = buildCustomerProfilePatch({
+        current: {
+          name: customerName,
+          birthdayMonthDay: customerBirthday,
+          anniversaryMonthDay: customerAnniversary,
+        },
+        loaded: {
+          name: loadedCustomerName,
+          birthdayMonthDay: loadedCustomerBirthday,
+          anniversaryMonthDay: loadedCustomerAnniversary,
+        },
+      });
+      if (!profileValidation.valid) {
+        alert(profileValidation.error);
+        return;
+      }
     }
 
     if (!prepaidSelected && customerId && cartItems.length > 0) {
@@ -5706,6 +5890,15 @@ function ExploreContent({ onReady, onOpenServices }) {
         isActive && ["OTP", "ADMIN_IMPERSONATION"].includes(authMethod);
 
       setHasActiveVendorSession(isActive);
+      setVendorSessionPrincipal(
+        isActive && localStorage.getItem("userType") === "staff" ? "STAFF" : isActive ? "OWNER" : ""
+      );
+      if (!isActive) {
+        setAuthenticatedOperator(null);
+        setStaffDashboardPermissions([]);
+        setStaffPermissionsLoaded(false);
+      }
+      setSessionContextRefresh((value) => value + 1);
       setCanManageQuickLoginPasscode(canManagePasscode);
       if (!canManagePasscode) {
         resetQuickLoginPasscodeModal();
@@ -5725,6 +5918,42 @@ function ExploreContent({ onReady, onOpenServices }) {
       window.removeEventListener("focus", syncVendorSessionState);
     };
   }, [vendorId]);
+
+  useEffect(() => {
+    if (!hasActiveVendorSession || !vendorId || typeof window === "undefined") return undefined;
+    const controller = new AbortController();
+    const token = localStorage.getItem(`vendorToken:${vendorId}`);
+    if (!token) return undefined;
+
+    setAuthenticatedOperator(null);
+    setStaffPermissionsLoaded(false);
+    fetch(`${API_BASE_URL}/api/customers/session-context`, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.message || "Session context unavailable");
+        return payload;
+      })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        const isStaff = payload?.role === "staff" || payload?.actor?.type === "STAFF";
+        setVendorSessionPrincipal(isStaff ? "STAFF" : "OWNER");
+        setAuthenticatedOperator(payload?.actor || null);
+        setStaffDashboardPermissions(isStaff ? normalizeDashboardPermissions(payload?.permissions) : []);
+        setStaffPermissionsLoaded(true);
+      })
+      .catch((error) => {
+        if (error?.name === "AbortError" || controller.signal.aborted) return;
+        setAuthenticatedOperator(null);
+        setStaffDashboardPermissions([]);
+        setStaffPermissionsLoaded(false);
+      });
+
+    return () => controller.abort();
+  }, [hasActiveVendorSession, sessionContextRefresh, vendorId]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -6382,7 +6611,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     }
   }, [cartTotal]);
 
-  const dashboardNavigationGroups = [
+  const baseDashboardNavigationGroups = [
     {
       id: "daily-operations",
       label: "Daily Operations",
@@ -6447,6 +6676,45 @@ function ExploreContent({ onReady, onOpenServices }) {
       ],
     },
   ];
+  const isStaffDashboardSession = vendorSessionPrincipal === "STAFF";
+  const dashboardNavigationGroups = applyDashboardPermissions(
+    baseDashboardNavigationGroups,
+    staffDashboardPermissions,
+    isStaffDashboardSession
+  );
+  const staffDashboardOverviewAllowed = !isStaffDashboardSession ||
+    hasDashboardPermission(staffDashboardPermissions, "dashboard");
+  const staffHasAnyDashboardAccess = !isStaffDashboardSession ||
+    dashboardNavigationGroups.some((group) => group.items.some((item) => !item.locked)) ||
+    staffDashboardOverviewAllowed;
+
+  useEffect(() => {
+    if (!isStaffDashboardSession || !staffPermissionsLoaded) return;
+    const viewPermissions = {
+      menu: "quick-billing",
+      "appointment-calendar": "appointments",
+      "enquiries-dashboard": "enquiries",
+      "profile-dashboard": "profile",
+      "membership-plans-dashboard": "memberships",
+      "inventory-dashboard": "inventory",
+      "stylists-dashboard": "staff",
+      loyalty: "loyalty",
+      "expense-management-dashboard": "expenses",
+      "gst-reports-dashboard": "gst-reports",
+      "customer-analytics-dashboard": "customer-analytics",
+      "website-analytics-dashboard": "website-analytics",
+      "whatsapp-business-dashboard": "whatsapp-business",
+      "whatsapp-marketing-dashboard": "whatsapp-marketing",
+      "subscription-dashboard": "subscription",
+    };
+    let requiredPermission = viewPermissions[viewMode] || "";
+    if (viewMode === "revenue-dashboard") {
+      requiredPermission = activeRevenueTab === "profit-loss" ? "profit-loss" : "revenues";
+    }
+    if (requiredPermission && !hasDashboardPermission(staffDashboardPermissions, requiredPermission)) {
+      setViewMode("new-dashboard");
+    }
+  }, [activeRevenueTab, isStaffDashboardSession, staffDashboardPermissions, staffPermissionsLoaded, viewMode]);
 
   return (
     <>
@@ -7359,7 +7627,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                               {hrEnabled && item.itemType !== "PRODUCT" ? (
                                 <MultiStylistSelector
                                   item={item}
-                                  resources={resources.filter((resource) => resource.status === "Active")}
+                                  resources={resources.filter(isBillingStylistSelectable)}
                                   resourceLabel={hrSelectorLabel}
                                   onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
                                   onPercentChange={(resourceId, value) =>
@@ -7370,7 +7638,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                               {hrEnabled && item.itemType === "PRODUCT" ? (
                                 <MultiStylistSelector
                                   item={item}
-                                  resources={resources.filter((resource) => resource.status === "Active")}
+                                  resources={resources.filter(isBillingStylistSelectable)}
                                   resourceLabel="Sold By (Staff)"
                                   emptyLabel="No active staff available"
                                   multipleSelectionLabel="staff"
@@ -7480,33 +7748,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                                 }}
                                 >
                                   {customerSearchPlacement.cart ? renderBillingCustomerSearch() : null}
-                                {customerMobile && customerMobile.length === 10 && (
-                                  <div style={{ marginBottom: "10px" }}>
-                                    <label style={{ color: "#e6c37a", fontSize: "14px" }}>
-                                      Customer Name {billingCustomerIsNew ? "(optional)" : ""}
-                                    </label>
-                                    <input
-                                      value={customerName}
-                                      onChange={(e) => setCustomerName(e.target.value)}
-                                      placeholder="Optional customer name"
-                                      maxLength={100}
-                                      style={{
-                                        width: "100%",
-                                        background: "#111",
-                                        border: "1px solid #444",
-                                        borderRadius: "8px",
-                                        color: "#fff",
-                                        marginTop: "6px",
-                                        padding: "10px",
-                                      }}
-                                    />
-                                    {customerNameStatus ? (
-                                      <div style={{ fontSize: "12px", color: "#999", marginTop: 6 }}>
-                                        {customerNameStatus}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                )}
+                                {renderBillingCustomerDetails()}
                                 {renderMembershipPreviewCard()}
                                 {gstPreviewAvailable ? renderGstPreviewCard() : null}
                                 {loyaltyEnabled && (
@@ -7882,7 +8124,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                                 {hrEnabled && item.itemType !== "PRODUCT" ? (
                                   <MultiStylistSelector
                                     item={item}
-                                    resources={resources.filter((resource) => resource.status === "Active")}
+                                    resources={resources.filter(isBillingStylistSelectable)}
                                     resourceLabel={hrSelectorLabel}
                                     onToggle={(resource) => updateItemStylists(item.cartKey || item.itemId, resource)}
                                     onPercentChange={(resourceId, value) =>
@@ -7893,7 +8135,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                                 {hrEnabled && item.itemType === "PRODUCT" ? (
                                   <MultiStylistSelector
                                     item={item}
-                                    resources={resources.filter((resource) => resource.status === "Active")}
+                                    resources={resources.filter(isBillingStylistSelectable)}
                                     resourceLabel="Sold By (Staff)"
                                     emptyLabel="No active staff available"
                                     multipleSelectionLabel="staff"
@@ -8003,33 +8245,7 @@ function ExploreContent({ onReady, onOpenServices }) {
                                   }}
                                   >
                                   {customerSearchPlacement.cart ? renderBillingCustomerSearch() : null}
-                                  {customerMobile && customerMobile.length === 10 && (
-                                    <div style={{ marginBottom: "10px" }}>
-                                      <label style={{ color: "#e6c37a", fontSize: "14px" }}>
-                                        Customer Name {billingCustomerIsNew ? "(optional)" : ""}
-                                      </label>
-                                      <input
-                                        value={customerName}
-                                        onChange={(e) => setCustomerName(e.target.value)}
-                                        placeholder="Optional customer name"
-                                        maxLength={100}
-                                        style={{
-                                          width: "100%",
-                                          background: "#111",
-                                          border: "1px solid #444",
-                                          borderRadius: "8px",
-                                          color: "#fff",
-                                          marginTop: "6px",
-                                          padding: "10px",
-                                        }}
-                                      />
-                                      {customerNameStatus ? (
-                                        <div style={{ fontSize: "12px", color: "#999", marginTop: 6 }}>
-                                          {customerNameStatus}
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  )}
+                                  {renderBillingCustomerDetails()}
                                   {renderMembershipPreviewCard()}
                                   {gstPreviewAvailable ? renderGstPreviewCard() : null}
                                   {loyaltyEnabled && (
@@ -8543,6 +8759,11 @@ function ExploreContent({ onReady, onOpenServices }) {
                 navigationGroups={dashboardNavigationGroups}
                 businessName={vendorInfo?.businessName || vendorInfo?.vendor?.businessName || vendorInfo?.name}
                 logoUrl={vendorInfo?.logoUrl}
+                operator={authenticatedOperator}
+                overviewAllowed={staffDashboardOverviewAllowed}
+                permissionsLoaded={!isStaffDashboardSession || staffPermissionsLoaded}
+                noScreenAccess={isStaffDashboardSession && !staffHasAnyDashboardAccess}
+                onLogout={vendorLogout}
               />
             </div>
           </div>
@@ -8825,8 +9046,8 @@ function ExploreContent({ onReady, onOpenServices }) {
 
             <MyStylists
               vendorId={vendorId}
-              resourceLabelPlural={hrPluralLabel}
-              resourceLabelSingular={hrSingularLabel}
+              resourceLabelPlural="Staff"
+              resourceLabelSingular="Staff Member"
             />
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import "./RevenuePanels.css";
 import { printReceiptSnapshot } from "../../utils/receiptPrint";
 import { buildReceiptSnapshotFromBillDetail } from "./billReceiptSnapshot.mjs";
+import { formatBillingOperator } from "./billingOperatorPresentation.mjs";
 
 const CUSTOMER_SEARCH_API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL
@@ -846,6 +847,9 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
                       <div className="revenue-panel-list-sub">
                         {formatDateTime(bill.completedAt || bill.createdAt || bill.transactionDate)}
                       </div>
+                      <div className="revenue-panel-list-sub">
+                        Billed By: {formatBillingOperator(bill.billedBy)}
+                      </div>
                       {isCancelled ? (
                         <div className="revenue-panel-status-badge cancelled">CANCELLED</div>
                       ) : null}
@@ -1048,6 +1052,9 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
                         <div className="revenue-panel-list-sub">
                           {formatDateTime(bill.createdAt || bill.transactionDate)}
                         </div>
+                        <div className="revenue-panel-list-sub">
+                          Billed By: {formatBillingOperator(bill.billedBy)}
+                        </div>
                         {isCancelled ? (
                           <div className="revenue-panel-status-badge cancelled">
                             CANCELLED
@@ -1205,6 +1212,10 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
               <div>
                 <span>Status</span>
                 <strong>{billDetail.status === "CANCELLED" ? "CANCELLED" : "COMPLETED"}</strong>
+              </div>
+              <div>
+                <span>Billed By</span>
+                <strong>{formatBillingOperator(billDetail.billedBy)}</strong>
               </div>
             </div>
 

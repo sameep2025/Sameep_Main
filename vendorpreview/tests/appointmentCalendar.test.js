@@ -266,15 +266,25 @@ test('customer lookup reuses the authenticated vendor Billing search endpoint', 
 
 test('staff assignment uses compact single-select cards with a searchable large-team fallback', () => {
   assert.match(calendar, /function StaffSelector/);
+  assert.match(calendar, /allResources\.filter\(isAppointmentStaffSelectable\)/);
   assert.match(calendar, /activeStaff\.length > 8/);
   assert.match(calendar, /role="radiogroup"/);
   assert.match(calendar, /role="radio"/);
   assert.match(calendar, /Search staff members/);
   assert.match(calendar, /<span>Unassigned<\/span>/);
   assert.match(calendar, /historicalName=\{appointment\.staffNameSnapshot \|\| ""\}/);
+  assert.match(calendar, /selectionUnavailable \? " \(unavailable\)"/);
+  assert.match(calendar, /String\(nextValue \|\| ""\) === String\(value \|\| ""\)/);
   assert.match(calendar, /staffResourceId: staffResourceId \|\| null/);
   assert.match(css, /appointment-staff-cards[^}]*flex-wrap: wrap/);
   assert.match(css, /appointment-staff-cards button[^}]*min-height: 44px/);
+});
+
+test('Staff Day preserves historical columns without allowing new bookings against unavailable staff', () => {
+  assert.match(staffDay, /selectEmptySlot\(event, column\.id, column\.active\)/);
+  assert.match(staffDay, /if \(!assignable\) return/);
+  assert.match(staffDay, /\{column\.active && \(/);
+  assert.match(staffDay, />Unavailable<\/small>/);
 });
 
 test('new appointment staff selection defaults to unassigned and supports future preselection', () => {

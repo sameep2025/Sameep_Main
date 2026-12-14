@@ -7,8 +7,11 @@ const { pathToFileURL } = require("node:url");
 
 const dashboardRoot = path.resolve(__dirname, "../app/components/dashboard");
 
-test("My Stylists exposes optional current-month incentive fields and salon eligibility settings", () => {
+test("My Staff exposes billing selection and preserves incentive settings", () => {
   const source = fs.readFileSync(path.join(dashboardRoot, "MyStylist.jsx"), "utf8");
+  assert.match(source, /Show in Billing &amp; Appointments/);
+  assert.match(source, /showInBillingStylistSelection: true/);
+  assert.match(source, /stylist\?\.showInBillingStylistSelection !== false/);
   assert.match(source, /Monthly Salary \(₹\)/);
   assert.match(source, /Monthly Sales Target \(₹\)/);
   assert.match(source, /Incentive Percentage \(%\)/);
@@ -18,6 +21,19 @@ test("My Stylists exposes optional current-month incentive fields and salon elig
   assert.match(source, /incentive-settings/);
   assert.match(source, /Effective from this month/);
   assert.match(source, /Save for This Month/);
+});
+
+test("My Staff manages Quick Login passcodes without loading existing credential material", () => {
+  const source = fs.readFileSync(path.join(dashboardRoot, "MyStylist.jsx"), "utf8");
+  assert.match(source, /quickLoginPasscode: ""/);
+  assert.match(source, /\["OTP", "ADMIN_IMPERSONATION"\]\.includes/);
+  assert.match(source, /type="password"/);
+  assert.match(source, /inputMode="numeric"/);
+  assert.match(source, /pattern="\[0-9\]\{4\}"/);
+  assert.match(source, /quick-login-passcode/);
+  assert.match(source, /method: "DELETE"/);
+  assert.match(source, /Remove Passcode/);
+  assert.doesNotMatch(source, /passcodeHash|passcodeFingerprint/);
 });
 
 test("monthly staff performance renders owner-facing target and incentive metrics", () => {

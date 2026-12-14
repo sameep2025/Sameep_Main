@@ -17,6 +17,7 @@ import {
   mergeMonthlyIncentivesIntoPeriodRows,
   mergeUpcomingPlansIntoPerformanceRows,
 } from "./staffPerformancePresentation.mjs";
+import { formatBillingOperator } from "./billingOperatorPresentation.mjs";
 import "./TodayRevenue.css";
 
 const currencyFmt = new Intl.NumberFormat("en-IN", {
@@ -474,6 +475,9 @@ function TodayRevenue({
                         </div>
                         <div className="today-revenue-bill-phone">
                           {bill.customerLabel || bill.phone || "Walk-in"} • {formatDateTime(bill.createdAt)}
+                        </div>
+                        <div className="today-revenue-bill-phone">
+                          Billed By: {formatBillingOperator(bill.billedBy)}
                         </div>
                         <div className="today-revenue-bill-chip-row">
                           <span className="today-revenue-bill-chip">

@@ -6,6 +6,7 @@ import {
   findStaffOverlaps,
   intervalsOverlap,
   isCurrentTimeWithinBounds,
+  isAppointmentStaffSelectable,
   layoutOverlappingAppointments,
   resolveTimelineBounds,
   roundToQuarterHour,
@@ -21,16 +22,33 @@ test("appointment intervals use IST and preserve the 30-minute legacy fallback",
   });
 });
 
-test("staff columns retain inactive historical assignments and always include Unassigned", () => {
+test("appointment staff eligibility accepts active legacy staff and rejects excluded or inactive staff", () => {
+  assert.equal(isAppointmentStaffSelectable({ _id: "enabled", status: "Active", showInBillingStylistSelection: true }), true);
+  assert.equal(isAppointmentStaffSelectable({ _id: "legacy", status: "Active" }), true);
+  assert.equal(isAppointmentStaffSelectable({ _id: "excluded", status: "Active", showInBillingStylistSelection: false }), false);
+  assert.equal(isAppointmentStaffSelectable({ _id: "inactive", status: "Inactive", showInBillingStylistSelection: true }), false);
+});
+
+test("staff columns retain unavailable historical assignments and always include Unassigned", () => {
   assert.deepEqual(buildStaffDayColumns([], []), [
     { id: "", name: "Unassigned", active: true, unassigned: true },
   ]);
   const columns = buildStaffDayColumns(
-    [{ _id: "active", name: "Asha", status: "Active" }, { _id: "inactive", name: "Old Name", status: "Inactive" }],
-    [{ appointment: { staffResourceId: "inactive", staffNameSnapshot: "Historical Name" } }]
+    [
+      { _id: "active", name: "Asha", status: "Active", showInBillingStylistSelection: true },
+      { _id: "legacy", name: "Legacy", status: "Active" },
+      { _id: "excluded", name: "Excluded", status: "Active", showInBillingStylistSelection: false },
+      { _id: "inactive", name: "Old Name", status: "Inactive" },
+    ],
+    [
+      { appointment: { staffResourceId: "excluded", staffNameSnapshot: "Excluded Snapshot" } },
+      { appointment: { staffResourceId: "inactive", staffNameSnapshot: "Historical Name" } },
+    ]
   );
   assert.deepEqual(columns.map(({ id, name, active }) => ({ id, name, active })), [
     { id: "active", name: "Asha", active: true },
+    { id: "legacy", name: "Legacy", active: true },
+    { id: "excluded", name: "Excluded Snapshot", active: false },
     { id: "inactive", name: "Historical Name", active: false },
     { id: "", name: "Unassigned", active: true },
   ]);

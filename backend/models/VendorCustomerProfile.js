@@ -1,4 +1,7 @@
 const mongoose = require("mongoose");
+const {
+  isValidCustomerMonthDay,
+} = require("../utils/customerOccasionDate");
 
 const VendorCustomerProfileSchema = new mongoose.Schema(
   {
@@ -19,6 +22,39 @@ const VendorCustomerProfileSchema = new mongoose.Schema(
       trim: true,
       maxlength: 100,
       default: "",
+    },
+    birthdayMonthDay: {
+      type: String,
+      trim: true,
+      default: "",
+      validate: {
+        validator: isValidCustomerMonthDay,
+        message: "Birthday must be a valid date in MM/DD format",
+      },
+    },
+    anniversaryMonthDay: {
+      type: String,
+      trim: true,
+      default: "",
+      validate: {
+        validator: isValidCustomerMonthDay,
+        message: "Anniversary must be a valid date in MM/DD format",
+      },
+    },
+    associationSource: {
+      type: String,
+      enum: ["BILLING", "EXCEL_IMPORT", "MEMBERSHIP", "APPOINTMENT", "MANUAL", "LEGACY"],
+      default: undefined,
+    },
+    sourceImportBatchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CustomerImportBatch",
+      default: null,
+    },
+    lastEnrichedImportBatchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CustomerImportBatch",
+      default: null,
     },
   },
   { timestamps: true }

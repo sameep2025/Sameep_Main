@@ -14,6 +14,7 @@ import {
   mergeBillPages,
   normalizeTrendPoint,
 } from "./revenueAnalytics.mjs";
+import { formatBillingOperator } from "./billingOperatorPresentation.mjs";
 
 const PAGE_SIZE = 25;
 const currencyFmt = new Intl.NumberFormat("en-IN", {
@@ -367,6 +368,9 @@ export default function RevenuePeriodAnalytics({
                           <div className="revenue-panel-list-main">Bill #{String(bill.billId || "").slice(-8).toUpperCase()}</div>
                           <div className="revenue-panel-list-sub">
                             {bill.customerLabel || bill.phone || "Walk-in"} • {formatDateTime(bill.createdAt)}
+                          </div>
+                          <div className="revenue-panel-list-sub">
+                            Billed By: {formatBillingOperator(bill.billedBy)}
                           </div>
                           <div className="revenue-panel-chip-row">
                             <span className="revenue-panel-chip">Gross Bill Value {currencyFmt.format(financials.billValue)}</span>

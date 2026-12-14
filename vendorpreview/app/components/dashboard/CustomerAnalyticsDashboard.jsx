@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../../../config";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
+import CustomerOccasions from "./CustomerOccasions";
+import MyCustomersDirectory from "./MyCustomersDirectory";
 import WhatsappCampaignComposer from "./WhatsappCampaignComposer";
 import "./RevenuePanels.css";
 
@@ -10,6 +12,8 @@ const PAGE_LIMIT = 10;
 const INACTIVE_DAY_OPTIONS = [30, 45, 60, 75, 90, 120, 180];
 const SPENDING_THRESHOLDS = [500, 1000, 1500, 2000, 3000, 5000, 10000];
 const ANALYTICS_SECTIONS = [
+  { key: "directory", label: "My Customers", hint: "Complete directory" },
+  { key: "occasions", label: "Birthdays & Anniversaries", hint: "Upcoming occasions" },
   { key: "top", label: "Top Customers", hint: "Highest spend" },
   { key: "inactive", label: "Inactive Customers", hint: "Follow-up list" },
   { key: "threshold", label: "By Spending", hint: "Value bands" },
@@ -598,7 +602,7 @@ export default function CustomerAnalyticsDashboard({ vendorId, onViewCustomerHis
         <>
           <div className="customer-analytics-summary-grid">
             <div className="revenue-panel-stat-card customer-analytics-stat-card">
-              <div className="revenue-panel-stat-label">Customers</div>
+              <div className="revenue-panel-stat-label">Billed Customers</div>
               <div className="revenue-panel-stat-value">{formatNumber(customerLinked.totalCustomers)}</div>
             </div>
             <button
@@ -643,7 +647,7 @@ export default function CustomerAnalyticsDashboard({ vendorId, onViewCustomerHis
         ))}
       </div>
 
-      {activeSection !== "items" ? (
+      {activeSection !== "items" && activeSection !== "directory" && activeSection !== "occasions" ? (
         <div className="customer-marketing-toolbar">
           <div>
             <strong>Marketing recipients</strong>
@@ -667,6 +671,18 @@ export default function CustomerAnalyticsDashboard({ vendorId, onViewCustomerHis
           </button>
         </div>
       ) : null}
+
+      {activeSection === "directory" && (
+        <div className="customer-analytics-active-section">
+          <MyCustomersDirectory vendorId={vendorId} key={vendorId} />
+        </div>
+      )}
+
+      {activeSection === "occasions" && (
+        <div className="customer-analytics-active-section">
+          <CustomerOccasions vendorId={vendorId} key={vendorId} />
+        </div>
+      )}
 
       {activeSection === "top" && (
         <div className="customer-analytics-active-section">

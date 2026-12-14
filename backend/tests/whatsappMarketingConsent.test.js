@@ -49,7 +49,7 @@ test("vendor-recorded permission persists once with source and timestamp", async
   assert.deepEqual(mutation.query, {
     vendorId: VENDOR_ID,
     customerId: CUSTOMER_ID,
-    status: { $ne: "OPTED_OUT" },
+    status: { $nin: ["OPTED_IN", "OPTED_OUT"] },
   });
   assert.deepEqual(mutation.update.$set, {
     status: "OPTED_IN",

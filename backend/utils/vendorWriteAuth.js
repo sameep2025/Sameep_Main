@@ -6,6 +6,7 @@ const { validateAdminTokenFromRequest } = require("./adminAuthMiddleware");
 const {
   consumeOnboardingBypassAuthorization,
 } = require("../services/onboardingBypassService");
+const { resolveStaffPermission } = require("../services/dashboardPermissionRegistry");
 
 function normalizeId(value) {
   return value === undefined || value === null ? "" : String(value).trim();
@@ -32,6 +33,49 @@ async function customerOwnsVendor(customerId, vendorId) {
     customerId: normalizedCustomerId,
   });
   return Boolean(vendor);
+}
+
+function authorizeStaffRequest(req, sessionResult, requestedVendorId) {
+  const sessionVendorId = normalizeId(sessionResult.vendorId);
+  const normalizedRequestedVendorId = normalizeId(requestedVendorId);
+  if (!sessionVendorId || !normalizedRequestedVendorId || sessionVendorId !== normalizedRequestedVendorId) {
+    return {
+      ok: false,
+      status: 403,
+      message: "Session does not match this vendor",
+      code: "vendor_mismatch",
+    };
+  }
+
+  const permission = resolveStaffPermission(req, sessionResult.dashboardPermissions);
+  if (!permission.candidates.length) {
+    return {
+      ok: false,
+      status: 403,
+      message: "This operation is not available to staff",
+      code: "staff_operation_unmapped",
+    };
+  }
+  if (!permission.permissionId) {
+    return {
+      ok: false,
+      status: 403,
+      message: "You do not have access to this screen",
+      code: "staff_permission_required",
+      requiredPermissions: permission.candidates,
+    };
+  }
+
+  req.vendorSessionAuth = sessionResult;
+  return {
+    ok: true,
+    authType: "staff",
+    vendorId: sessionVendorId,
+    sessionId: sessionResult.sessionId,
+    principalId: sessionResult.principalId,
+    permissionId: permission.permissionId,
+    dashboardPermissions: sessionResult.dashboardPermissions,
+  };
 }
 
 async function validateVendorWriteRequest(req, vendorId) {
@@ -72,6 +116,10 @@ async function validateVendorWriteRequest(req, vendorId) {
       message: "Session does not match this vendor",
       code: "vendor_mismatch",
     };
+  }
+
+  if (sessionResult.principalType === "STAFF") {
+    return authorizeStaffRequest(req, sessionResult, normalizedVendorId);
   }
 
   const ownsVendor = await customerOwnsVendor(sessionResult.customerId, normalizedVendorId);
@@ -141,6 +189,10 @@ async function validateVendorRequestFromExistingAuth(req, requestedVendorId = ""
       message: "Session does not match this vendor",
       code: "vendor_mismatch",
     };
+  }
+
+  if (sessionResult.principalType === "STAFF") {
+    return authorizeStaffRequest(req, sessionResult, vendorId);
   }
 
   const ownsVendor = await customerOwnsVendor(sessionResult.customerId, vendorId);
@@ -247,6 +299,25 @@ function requireVendorSessionAuthMethod(...allowedMethods) {
   };
 }
 
+function requireOwnerOrAdminVendorSession(req, res, next) {
+  const sessionAuth = req.vendorSessionAuth;
+  const principalType = String(sessionAuth?.principalType || "").trim();
+  const scopedVendorId = normalizeId(req.vendorWriteAuth?.vendorId);
+  const sessionVendorId = normalizeId(sessionAuth?.vendorId);
+  if (
+    req.vendorWriteAuth?.authType !== "vendor" ||
+    !sessionVendorId ||
+    sessionVendorId !== scopedVendorId ||
+    !["OWNER", "ADMIN"].includes(principalType)
+  ) {
+    return res.status(403).json({
+      message: "Vendor owner or YNOT Admin session required",
+      code: "staff_access_manager_required",
+    });
+  }
+  return next();
+}
+
 function requireVendorBodyWriteAccess(fieldName = "vendorId") {
   return requireVendorWriteAccess((req) => req.body?.[fieldName]);
 }
@@ -343,6 +414,7 @@ module.exports = {
   requireVendorWriteAccess,
   requireVendorParamWriteAccess,
   requireVendorSessionAuthMethod,
+  requireOwnerOrAdminVendorSession,
   requireVendorBodyWriteAccess,
   requireVendorCreationAccess,
   requireOwnedDocumentVendorAccess,

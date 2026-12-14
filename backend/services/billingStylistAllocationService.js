@@ -81,13 +81,14 @@ async function normalizeCartStylistAllocations({
     _id: { $in: resourceIds },
     vendorId,
     status: "Active",
+    showInBillingStylistSelection: { $ne: false },
   }).select("_id name");
   if (session && typeof resourceQuery.session === "function") resourceQuery.session(session);
   const resources = await resourceQuery.lean();
   const resourceMap = new Map(resources.map((resource) => [String(resource._id), resource]));
   if (resourceMap.size !== resourceIds.length) {
     throw new BillingStylistAllocationError(
-      "One or more selected stylists are unavailable or do not belong to this vendor.",
+      "One or more selected stylists are unavailable, ineligible for billing selection, or do not belong to this vendor.",
       "stylist_ownership_invalid"
     );
   }

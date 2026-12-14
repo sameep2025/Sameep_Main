@@ -3,6 +3,9 @@ const Customer = require("../models/Customer");
 const Transaction = require("../models/Transaction");
 const mongoose = require("mongoose");
 const { getStoredPaymentAllocation } = require("../services/paymentAllocationService");
+const {
+  buildInternalBillingOperator,
+} = require("../services/billingOperatorAttributionService");
 
 function toSafeNumber(value, fallback = 0) {
   const number = Number(value);
@@ -106,6 +109,7 @@ exports.getVendorBills = async (req, res) => {
           transactionMissing: financials.transactionMissing,
           paymentMode: paymentAllocation.paymentMode,
           paymentBreakdown: paymentAllocation.paymentBreakdown,
+          billedBy: buildInternalBillingOperator(bill.billedBy),
           earned: bill.pointsEarned || 0,
           redeemed: bill.pointsRedeemed || 0,
           items: bill.items || bill.cartItems || [],

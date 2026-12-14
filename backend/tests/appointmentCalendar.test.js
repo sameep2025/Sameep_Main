@@ -10,6 +10,7 @@ const DummyVendor = require('../models/DummyVendor');
 const Enquiry = require('../models/Enquiry');
 const VendorMenuNode = require('../models/VendorMenuNode');
 const VendorPriceNode = require('../models/VendorPriceNode');
+const VendorResource = require('../models/VendorResource');
 const Vendor = require('../models/Vendor');
 const Session = require('../models/Session');
 const controller = require('../controllers/appointmentController');
@@ -20,10 +21,12 @@ const {
   getIstMonthBounds,
   parseIstLocalDateTime,
   resolveCanonicalServices,
+  resolveOptionalStaff,
 } = require('../services/appointmentService');
 
 const VENDOR_ID = '692403a24d4d3a1b6a7f0ae5';
 const CATEGORY_ID = '692403a24d4d3a1b6a7f0ae6';
+const RESOURCE_ID = '692403a24d4d3a1b6a7f0ae7';
 
 function queryResult(value) {
   return { select: () => ({ lean: async () => value }) };
@@ -92,6 +95,108 @@ test('appointment month boundaries remain canonical across year rollover', () =>
   const december = getIstMonthBounds('2026-12');
   assert.equal(december.end.toISOString(), '2026-12-31T18:30:00.000Z');
   assert.throws(() => getIstMonthBounds('2026-13'), /invalid/i);
+});
+
+test('appointment staff eligibility accepts active enabled and legacy resources only', async () => {
+  const originalFindOne = VendorResource.findOne;
+  let capturedQuery;
+  let resource = { _id: RESOURCE_ID, name: 'Asha', status: 'Active', showInBillingStylistSelection: true };
+  VendorResource.findOne = (query) => {
+    capturedQuery = query;
+    const eligible = resource
+      && resource.status === query.status
+      && resource.showInBillingStylistSelection !== false;
+    return queryResult(eligible ? resource : null);
+  };
+
+  try {
+    const enabled = await resolveOptionalStaff(VENDOR_ID, RESOURCE_ID);
+    assert.equal(String(enabled.staffResourceId), RESOURCE_ID);
+    assert.equal(enabled.staffNameSnapshot, 'Asha');
+    assert.deepEqual(capturedQuery.showInBillingStylistSelection, { $ne: false });
+
+    resource = { _id: RESOURCE_ID, name: 'Legacy', status: 'Active' };
+    assert.equal((await resolveOptionalStaff(VENDOR_ID, RESOURCE_ID)).staffNameSnapshot, 'Legacy');
+
+    resource = { _id: RESOURCE_ID, name: 'Excluded', status: 'Active', showInBillingStylistSelection: false };
+    await assert.rejects(resolveOptionalStaff(VENDOR_ID, RESOURCE_ID), (error) => error.code === 'invalid_appointment_staff');
+
+    resource = { _id: RESOURCE_ID, name: 'Inactive', status: 'Inactive', showInBillingStylistSelection: true };
+    await assert.rejects(resolveOptionalStaff(VENDOR_ID, RESOURCE_ID), (error) => error.code === 'invalid_appointment_staff');
+  } finally {
+    VendorResource.findOne = originalFindOne;
+  }
+});
+
+test('manual appointment creation rejects a newly assigned ineligible staff member', async () => {
+  const serviceId = '692403a24d4d3a1b6a7f0aeb';
+  const originals = [
+    DummyVendor.findById,
+    Vendor.findById,
+    Enquiry.findOne,
+    Enquiry.create,
+    VendorMenuNode.findOne,
+    VendorPriceNode.findOne,
+    VendorResource.findOne,
+  ];
+  let createCalled = false;
+  DummyVendor.findById = () => queryResult({ _id: VENDOR_ID, categoryId: CATEGORY_ID, businessHours: [] });
+  Vendor.findById = () => queryResult(null);
+  Enquiry.findOne = () => ({ lean: async () => null });
+  Enquiry.create = async () => { createCalled = true; };
+  VendorMenuNode.findOne = () => queryResult({ _id: serviceId, name: 'Hair Cut', pathNames: ['Hair'] });
+  VendorPriceNode.findOne = () => queryResult(null);
+  VendorResource.findOne = () => queryResult(null);
+
+  try {
+    const res = response();
+    await controller.createManualAppointment({
+      vendorWriteAuth: { vendorId: VENDOR_ID },
+      body: {
+        submissionKey: 'manual-ineligible-staff',
+        customerName: 'Anu Rao',
+        phone: '9999999999',
+        startAt: '2099-11-01T09:30',
+        durationMinutes: 30,
+        services: [{ itemId: serviceId, quantity: 1 }],
+        staffResourceId: RESOURCE_ID,
+      },
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.payload.code, 'invalid_appointment_staff');
+    assert.equal(createCalled, false);
+  } finally {
+    [
+      DummyVendor.findById,
+      Vendor.findById,
+      Enquiry.findOne,
+      Enquiry.create,
+      VendorMenuNode.findOne,
+      VendorPriceNode.findOne,
+      VendorResource.findOne,
+    ] = originals;
+  }
+});
+
+test('appointment reassignment rejects ineligible staff before mutating the appointment', async () => {
+  const originals = [VendorResource.findOne, Enquiry.findOneAndUpdate];
+  let updateCalled = false;
+  VendorResource.findOne = () => queryResult(null);
+  Enquiry.findOneAndUpdate = () => { updateCalled = true; return { lean: async () => null }; };
+
+  try {
+    const res = response();
+    await controller.assignAppointmentStaff({
+      params: { id: '692403a24d4d3a1b6a7f0ae8' },
+      vendorWriteAuth: { vendorId: VENDOR_ID },
+      body: { staffResourceId: RESOURCE_ID, version: 2 },
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.payload.code, 'invalid_appointment_staff');
+    assert.equal(updateCalled, false);
+  } finally {
+    [VendorResource.findOne, Enquiry.findOneAndUpdate] = originals;
+  }
 });
 
 test('month summary returns active status counts without loading appointment details', async () => {
@@ -320,6 +425,8 @@ test('rescheduling recalculates end time and preserves optimistic version matchi
       endAt: null,
       durationMinutes: null,
       status: 'CONFIRMED',
+      staffResourceId: RESOURCE_ID,
+      staffNameSnapshot: 'Historical Staff',
     },
   });
   Enquiry.findOneAndUpdate = (filter, update) => {
@@ -338,6 +445,8 @@ test('rescheduling recalculates end time and preserves optimistic version matchi
     assert.equal(updateFilter['appointment.version'], 4);
     assert.equal(updateDocument.$set['appointment.durationMinutes'], 60);
     assert.equal(updateDocument.$set['appointment.endAt'].toISOString(), '2099-11-01T05:30:00.000Z');
+    assert.equal(updateDocument.$set['appointment.staffResourceId'], undefined);
+    assert.equal(updateDocument.$set['appointment.staffNameSnapshot'], undefined);
     assert.equal(updateDocument.$push['appointment.history'].previousDurationMinutes, 30);
   } finally {
     [DummyVendor.findById, Vendor.findById, Enquiry.findOne, Enquiry.findOneAndUpdate] = originals;

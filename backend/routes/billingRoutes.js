@@ -8,6 +8,9 @@ const BillingSession = require("../models/BillingSession");
 const {
   requireVendorAccessFromExistingAuth,
 } = require("../utils/vendorWriteAuth");
+const {
+  attachBillingOperator,
+} = require("../services/billingOperatorAttributionService");
 const { otpRequestLimiter, otpVerifyLimiter } = require("../utils/securityLimiters");
 
 async function resolveBillVendorId(req) {
@@ -105,6 +108,7 @@ router.post(
 router.post(
   "/complete",
   requireVendorAccessFromExistingAuth(resolveBillVendorIdFromBody),
+  attachBillingOperator,
   billingController.completeBillingSession
 );
 

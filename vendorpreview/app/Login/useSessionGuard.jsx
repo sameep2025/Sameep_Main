@@ -108,6 +108,8 @@ const body = deviceId
       }
     );
 
+    if (getSessionToken() !== token) return;
+
     if (res.status === 401 || res.status === 403) {
       console.warn("Session invalid");
       clearSessionStorage();
@@ -150,6 +152,10 @@ const startSessionGuard = () => {
     checkSession();
   };
   guardState.storageHandler = () => {
+    if (!getSessionToken()) {
+      clearLogoutTimer();
+      return;
+    }
     checkSession();
   };
 

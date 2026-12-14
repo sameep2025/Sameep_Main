@@ -5,7 +5,13 @@ import { API_BASE_URL } from "../../../config";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
 import AppointmentDateTimePicker from "../appointments/AppointmentDateTimePicker";
 import StaffDayCalendar from "./StaffDayCalendar";
-import { appointmentInterval, clockToMinutes, findStaffOverlaps, formatMinutes } from "./staffDayCalendarUtils.mjs";
+import {
+  appointmentInterval,
+  clockToMinutes,
+  findStaffOverlaps,
+  formatMinutes,
+  isAppointmentStaffSelectable,
+} from "./staffDayCalendarUtils.mjs";
 import {
   addDistinctServiceId,
   buildAppointmentServiceIndex,
@@ -334,14 +340,14 @@ function StaffSelector({ resources, value, onChange, historicalName = "" }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const allResources = Array.isArray(resources) ? resources : [];
-  const activeStaff = allResources.filter((resource) => resource?.status !== "Inactive" && staffId(resource));
+  const activeStaff = allResources.filter(isAppointmentStaffSelectable);
   const activeIds = new Set(activeStaff.map(staffId));
   const selectedResource = allResources.find((resource) => staffId(resource) === String(value || ""));
   const historicalStaff = value && !activeIds.has(String(value))
     ? {
         _id: String(value),
         name: selectedResource?.name || historicalName || "Previously assigned staff",
-        status: "Inactive",
+        selectionUnavailable: true,
       }
     : null;
   const availableStaff = historicalStaff ? [...activeStaff, historicalStaff] : activeStaff;
@@ -354,9 +360,10 @@ function StaffSelector({ resources, value, onChange, historicalName = "" }) {
   );
 
   function selectStaff(nextValue) {
-    onChange?.(nextValue);
     setQuery("");
     setSearchOpen(false);
+    if (String(nextValue || "") === String(value || "")) return;
+    onChange?.(nextValue);
   }
 
   if (activeStaff.length > 8) {
@@ -399,7 +406,7 @@ function StaffSelector({ resources, value, onChange, historicalName = "" }) {
                   onClick={() => selectStaff(staffId(resource))}
                 >
                   <StaffIcon />
-                  <span>{resource.name}{resource.status === "Inactive" ? " (inactive)" : ""}</span>
+                  <span>{resource.name}{resource.selectionUnavailable ? " (unavailable)" : ""}</span>
                 </button>
               ))}
               {!showUnassigned && filteredStaff.length === 0 && <p>No staff found.</p>}
@@ -422,7 +429,7 @@ function StaffSelector({ resources, value, onChange, historicalName = "" }) {
           const selected = id === String(value || "");
           return (
             <button type="button" role="radio" aria-checked={selected} className={selected ? "selected" : ""} key={id} onClick={() => selectStaff(id)}>
-              <StaffIcon /><span>{resource.name}{resource.status === "Inactive" ? " (inactive)" : ""}</span>
+              <StaffIcon /><span>{resource.name}{resource.selectionUnavailable ? " (unavailable)" : ""}</span>
             </button>
           );
         })}

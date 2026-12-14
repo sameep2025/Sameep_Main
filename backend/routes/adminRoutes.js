@@ -332,6 +332,7 @@ router.post("/impersonation-handoffs", requireAdminAuth, async (req, res) => {
 
     const handoff = await createAdminImpersonationHandoff({
       adminId: req.admin.id,
+      adminName: req.admin.email || "YNOT Admin",
       vendorId,
       categoryId,
     });

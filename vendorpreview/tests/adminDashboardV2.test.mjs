@@ -67,7 +67,7 @@ test("V2 uses only approved authenticated APIs and net-collected fields", () => 
   assert.match(component, /summary\?\.monthNetCollected/);
   assert.match(component, /<RevenueTrendChart[\s\S]*?defaultType="line"/);
   assert.doesNotMatch(component, /top-services|service category/i);
-  assert.match(component, /if \(!active \|\| !vendorId\) return undefined/);
+  assert.match(component, /if \(!active \|\| !vendorId \|\| !overviewAllowed \|\| !permissionsLoaded\) return undefined/);
 });
 
 test("V2 is the direct default while Classic implementation remains available for rollback", () => {
@@ -235,7 +235,7 @@ test("V2 quick actions stay accessible without duplicating navigation behavior",
   }
   assert.match(dashboard, /navigationItems\.find\(\(item\) => item\.id === action\.id\)/);
   assert.match(dashboard, /active && !drawerOpen/);
-  assert.match(dashboard, /className="admin-v2-quick-toolbar"[\s\S]*?onClick=\{item\.onSelect\}/);
+  assert.match(dashboard, /className="admin-v2-quick-toolbar"[\s\S]*?disabled=\{item\.locked\}[\s\S]*?onClick=\{item\.locked \? undefined : item\.onSelect\}/);
   assert.doesNotMatch(dashboard, /<h2>Quick Actions<\/h2>/);
   assert.match(dashboard, /onDrawerOpenChange=\{setDrawerOpen\}/);
   assert.match(sidebar, /onDrawerOpenChange\?\.\(open\)/);
@@ -265,4 +265,21 @@ test("V2 sidebar uses existing vendor branding with resilient compact fallbacks"
   assert.match(css, /text-overflow: ellipsis/);
   assert.match(css, /\.admin-v2-sidebar-host\.collapsed \.admin-v2-business-copy \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 800px\)[\s\S]*?\.admin-v2-sidebar-host\.collapsed \.admin-v2-business-copy \{ display: grid; \}/);
+});
+
+test("V2 sidebar displays only authenticated session operator identity above Logout", () => {
+  const explore = read("app/_Explore/Explore.jsx");
+  const dashboard = read("app/components/dashboard/AdminDashboardV2.jsx");
+  const sidebar = read("app/components/dashboard/AdminDashboardV2Sidebar.jsx");
+  const css = read("app/components/dashboard/AdminDashboardV2.css");
+
+  assert.match(explore, /fetch\(`\$\{API_BASE_URL\}\/api\/customers\/session-context`/);
+  assert.match(explore, /setAuthenticatedOperator\(payload\?\.actor \|\| null\)/);
+  assert.match(explore, /operator=\{authenticatedOperator\}/);
+  assert.match(dashboard, /<AdminDashboardV2Sidebar[\s\S]*?operator=\{operator\}/);
+  assert.match(sidebar, /admin-v2-operator-identity/);
+  assert.match(sidebar, /Logged in as \$\{operatorTitle\}/);
+  assert.match(sidebar, /admin-v2-sidebar-footer[\s\S]*?admin-v2-operator-identity[\s\S]*?<button type="button" onClick=\{onLogout\}/);
+  assert.match(css, /\.admin-v2-sidebar-host\.collapsed \.admin-v2-operator-copy \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 800px\)[\s\S]*?\.admin-v2-sidebar-host\.collapsed \.admin-v2-operator-copy \{ display: grid; \}/);
 });

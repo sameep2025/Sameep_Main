@@ -13,6 +13,7 @@ const readRepo = (relativePath) => fs.readFileSync(path.join(repoRoot, relativeP
 const VendorLoyaltyRule = require("../models/VendorLoyaltyRule");
 const VendorResource = require("../models/VendorResource");
 const StaffIncentivePlan = require("../models/StaffIncentivePlan");
+const VendorQuickLoginCredential = require("../models/VendorQuickLoginCredential");
 const loyaltyController = require("../controllers/loyaltyController");
 const vendorResourceController = require("../controllers/vendorResourceController");
 
@@ -69,6 +70,7 @@ test("anonymous public resource reads expose active display fields but not staff
           monthlySalaryPaise: 5000000,
           incentiveRateBps: 1000,
           status: "Active",
+          showInBillingStylistSelection: false,
         }]).then(resolve, reject);
       },
     };
@@ -82,8 +84,9 @@ test("anonymous public resource reads expose active display fields but not staff
   assert.equal(res.statusCode, 200);
   assert.equal(String(filter.vendorId), VENDOR_ID);
   assert.equal(filter.status, "Active");
-  assert.equal(selection, "name role status");
+  assert.equal(selection, "name role status showInBillingStylistSelection");
   assert.equal(res.payload[0].name, "Stylist");
+  assert.equal(res.payload[0].showInBillingStylistSelection, false);
   assert.equal(res.payload[0].phone, undefined);
   assert.equal(res.payload[0].vendorId, undefined);
   assert.equal(res.payload[0].monthlySalaryPaise, undefined);
@@ -93,15 +96,21 @@ test("anonymous public resource reads expose active display fields but not staff
 test("authenticated admin resource reads retain management fields", async (t) => {
   const originalFind = VendorResource.find;
   const originalPlanFind = StaffIncentivePlan.find;
+  const originalCredentialFind = VendorQuickLoginCredential.find;
   let filter;
   let selected = false;
   t.after(() => {
     VendorResource.find = originalFind;
     StaffIncentivePlan.find = originalPlanFind;
+    VendorQuickLoginCredential.find = originalCredentialFind;
   });
 
   StaffIncentivePlan.find = () => ({
     sort() { return this; },
+    async lean() { return []; },
+  });
+  VendorQuickLoginCredential.find = () => ({
+    select() { return this; },
     async lean() { return []; },
   });
 
@@ -138,15 +147,18 @@ test("authenticated admin resource reads retain management fields", async (t) =>
   assert.equal(res.payload[0].status, "Inactive");
   assert.equal(res.payload[0].incentivePlan, null);
   assert.equal(res.payload[0].upcomingIncentivePlan, null);
+  assert.equal(res.payload[0].quickLoginPasscodeConfigured, false);
 });
 
 test("legacy admin checkbox remains removed and secure handoff flow remains wired", () => {
   const explore = readRepo("vendorpreview/app/_Explore/Explore.jsx");
+  const sessionHelper = readRepo("vendorpreview/app/utils/adminVendorSession.mjs");
   const adminPage = readRepo("frontend/src/pages/DummyVendorStatusListPage.jsx");
   const customerRoutes = readRepo("backend/routes/customerRoutes.js");
 
   assert.doesNotMatch(explore, />\s*Login as Admin\s*</);
-  assert.match(explore, /body: JSON\.stringify\(\{ handoffCode: adminHandoffCode \}\)/);
+  assert.match(explore, /exchangeAdminHandoff\(\{[\s\S]*handoffCode: adminHandoffCode/);
+  assert.match(sessionHelper, /body: JSON\.stringify\(\{ handoffCode: code \}\)/);
   assert.match(explore, /searchParams\.delete\("adminHandoff"\)/);
   assert.match(adminPage, /API\.post\("\/api\/admin\/impersonation-handoffs"/);
   assert.match(customerRoutes, /consumeAdminImpersonationHandoff\(handoffCode/);

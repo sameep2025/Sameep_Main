@@ -35,6 +35,8 @@ const {
   sendMarketingTestMessage,
 } = require("../controllers/vendorWhatsappMarketingTestSendController");
 const {
+  confirmBulkMarketingPermissions,
+  previewBulkMarketingPermissions,
   recordMarketingPermission,
 } = require("../controllers/vendorWhatsappMarketingConsentController");
 
@@ -87,6 +89,8 @@ router.post("/:vendorId/templates/:templateId/refresh-status", refreshTemplateAp
 router.post("/:vendorId/templates/:templateId/revise", reviseRejectedTemplate);
 router.get("/:vendorId/campaign-templates", listApprovedTemplates);
 router.post("/:vendorId/campaign-recipient-preview", express.json(), previewRecipients);
+router.post("/:vendorId/marketing-consents/bulk-preview", express.json(), previewBulkMarketingPermissions);
+router.post("/:vendorId/marketing-consents/bulk", express.json(), confirmBulkMarketingPermissions);
 router.put("/:vendorId/marketing-consents/:customerId", express.json(), recordMarketingPermission);
 router.get("/:vendorId/campaigns", listCampaignDrafts);
 router.post("/:vendorId/campaigns", express.json(), createCampaignDraft);

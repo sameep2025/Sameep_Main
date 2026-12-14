@@ -6,9 +6,15 @@ function resourceId(resource) {
   return String(resource?._id || resource?.id || "");
 }
 
+export function isAppointmentStaffSelectable(resource) {
+  return resource?.status === "Active"
+    && resource?.showInBillingStylistSelection !== false
+    && Boolean(resourceId(resource));
+}
+
 export function buildStaffDayColumns(resources, appointments) {
   const active = (Array.isArray(resources) ? resources : [])
-    .filter((resource) => resource?.status !== "Inactive" && resourceId(resource))
+    .filter(isAppointmentStaffSelectable)
     .map((resource) => ({ id: resourceId(resource), name: resource.name || "Staff member", active: true }));
   const knownIds = new Set(active.map((resource) => resource.id));
   const historical = [];

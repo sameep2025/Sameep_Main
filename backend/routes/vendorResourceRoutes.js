@@ -10,13 +10,26 @@ const {
   upsertStaffIncentivePlan,
   getStaffSalesEligibility,
   upsertStaffSalesEligibility,
+  configureStaffQuickLoginPasscode,
+  removeStaffQuickLoginPasscode,
+  getDashboardPermissionRegistry,
+  getStaffAccessPermissions,
+  updateStaffAccessPermissions,
 } = require("../controllers/vendorResourceController");
 const VendorResource = require("../models/VendorResource");
 const {
   requireVendorBodyWriteAccess,
   requireOwnedDocumentVendorAccess,
   requireVendorAccessFromExistingAuth,
+  requireVendorSessionAuthMethod,
+  requireOwnerOrAdminVendorSession,
 } = require("../utils/vendorWriteAuth");
+const { requireCustomerSession } = require("../utils/authMiddleware");
+
+const requireStaffCredentialManager = requireVendorSessionAuthMethod(
+  "OTP",
+  "ADMIN_IMPERSONATION"
+);
 
 router.get(
   "/incentive-settings",
@@ -24,8 +37,33 @@ router.get(
   getStaffSalesEligibility
 );
 router.put("/incentive-settings", requireVendorBodyWriteAccess(), upsertStaffSalesEligibility);
+router.get("/access-permissions/registry", requireCustomerSession, getDashboardPermissionRegistry);
 router.get("/", getVendorResources);
 router.post("/", requireVendorBodyWriteAccess(), createVendorResource);
+router.get(
+  "/:id/access-permissions",
+  requireOwnedDocumentVendorAccess(VendorResource),
+  requireOwnerOrAdminVendorSession,
+  getStaffAccessPermissions
+);
+router.put(
+  "/:id/access-permissions",
+  requireOwnedDocumentVendorAccess(VendorResource),
+  requireOwnerOrAdminVendorSession,
+  updateStaffAccessPermissions
+);
+router.put(
+  "/:id/quick-login-passcode",
+  requireOwnedDocumentVendorAccess(VendorResource),
+  requireStaffCredentialManager,
+  configureStaffQuickLoginPasscode
+);
+router.delete(
+  "/:id/quick-login-passcode",
+  requireOwnedDocumentVendorAccess(VendorResource),
+  requireStaffCredentialManager,
+  removeStaffQuickLoginPasscode
+);
 router.get(
   "/:id/incentive-plans",
   requireOwnedDocumentVendorAccess(VendorResource),

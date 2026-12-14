@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useVendor } from "../../context/VendorContext";
-import { getVendorToken } from "../../utils/vendorAuth";
+import { getVendorAuthMethod, getVendorToken } from "../../utils/vendorAuth";
 import {
   formatIncentiveEffectiveMonth,
   getStaffIncentiveCardDisplay,
@@ -16,6 +16,8 @@ const EMPTY_FORM = {
   name: "",
   phone: "",
   role: "",
+  showInBillingStylistSelection: true,
+  quickLoginPasscode: "",
   monthlySalary: "",
   monthlySalesTarget: "",
   incentivePercentage: "",
@@ -55,7 +57,20 @@ export default function MyStylists({
   const [eligibility, setEligibility] = useState(DEFAULT_ELIGIBILITY);
   const [scheduledEligibility, setScheduledEligibility] = useState(null);
   const [savingEligibility, setSavingEligibility] = useState(false);
+  const [removingPasscode, setRemovingPasscode] = useState(false);
+  const [accessStaff, setAccessStaff] = useState(null);
+  const [accessRegistry, setAccessRegistry] = useState([]);
+  const [accessPermissions, setAccessPermissions] = useState([]);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [accessSaving, setAccessSaving] = useState(false);
+  const [accessError, setAccessError] = useState("");
   const { setVendorInfo } = useVendor();
+  const canManageQuickLoginPasscode = ["OTP", "ADMIN_IMPERSONATION"].includes(
+    getVendorAuthMethod(vendorId)
+  );
+  const canManageAccess = ["OTP", "PASSCODE", "ADMIN_IMPERSONATION"].includes(
+    getVendorAuthMethod(vendorId)
+  );
 
   const loadStylists = useCallback(async () => {
     if (!vendorId) {
@@ -149,6 +164,8 @@ export default function MyStylists({
       name: stylist?.name || "",
       phone: stylist?.phone || "",
       role: stylist?.role || "",
+      showInBillingStylistSelection: stylist?.showInBillingStylistSelection !== false,
+      quickLoginPasscode: "",
       ...planToForm(stylist),
     });
     setShowModal(true);
@@ -165,6 +182,10 @@ export default function MyStylists({
     event.preventDefault();
 
     if (!vendorId || !formData.name.trim() || !formData.phone.trim() || !formData.role.trim()) {
+      return;
+    }
+    if (formData.quickLoginPasscode && !/^\d{4}$/.test(formData.quickLoginPasscode)) {
+      alert("Quick Login Passcode must be exactly 4 numeric digits.");
       return;
     }
 
@@ -191,6 +212,7 @@ export default function MyStylists({
             name: formData.name.trim(),
             phone: formData.phone.trim(),
             role: formData.role.trim(),
+            showInBillingStylistSelection: formData.showInBillingStylistSelection,
             ...(isEditing ? {} : { vendorId }),
           }),
         }
@@ -203,6 +225,10 @@ export default function MyStylists({
 
       const savedResource = await response.json();
       const resourceId = editingStylist?._id || savedResource?._id;
+      if (!isEditing && resourceId) {
+        // Keep retries on the newly created record if a later optional save fails.
+        setEditingStylist(savedResource);
+      }
       const planValues = [
         formData.monthlySalary,
         formData.monthlySalesTarget,
@@ -232,6 +258,27 @@ export default function MyStylists({
         }
       }
 
+      if (formData.quickLoginPasscode && resourceId) {
+        const passcodeResponse = await fetch(
+          `${API_BASE_URL}/api/vendor-resources/${resourceId}/quick-login-passcode`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ passcode: formData.quickLoginPasscode }),
+          }
+        );
+        if (!passcodeResponse.ok) {
+          const errorBody = await passcodeResponse.json().catch(() => ({}));
+          throw new Error(
+            errorBody.message ||
+              "Staff details were saved, but the Quick Login Passcode could not be saved"
+          );
+        }
+      }
+
       setFormData(EMPTY_FORM);
       setEditingStylist(null);
       setShowModal(false);
@@ -243,6 +290,109 @@ export default function MyStylists({
       setSubmitting(false);
     }
   };
+
+  const removeQuickLoginPasscode = async () => {
+    if (!editingStylist?._id || !editingStylist.quickLoginPasscodeConfigured) return;
+    if (!window.confirm("Remove this staff member's Quick Login Passcode?")) return;
+
+    try {
+      setRemovingPasscode(true);
+      const token = getVendorToken(vendorId) || "";
+      const response = await fetch(
+        `${API_BASE_URL}/api/vendor-resources/${editingStylist._id}/quick-login-passcode`,
+        {
+          method: "DELETE",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Failed to remove Quick Login Passcode");
+      setEditingStylist((current) => ({
+        ...current,
+        quickLoginPasscodeConfigured: false,
+      }));
+      setFormData((current) => ({ ...current, quickLoginPasscode: "" }));
+      await loadStylists();
+    } catch (error) {
+      alert(error.message || "Failed to remove Quick Login Passcode");
+    } finally {
+      setRemovingPasscode(false);
+    }
+  };
+
+  const closeAccessModal = () => {
+    if (accessSaving) return;
+    setAccessStaff(null);
+    setAccessRegistry([]);
+    setAccessPermissions([]);
+    setAccessError("");
+  };
+
+  const openAccessModal = async (stylist) => {
+    if (!stylist?._id || !canManageAccess) return;
+    setAccessStaff(stylist);
+    setAccessLoading(true);
+    setAccessError("");
+    try {
+      const token = getVendorToken(vendorId) || "";
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const [registryResponse, accessResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/vendor-resources/access-permissions/registry`, { headers }),
+        fetch(`${API_BASE_URL}/api/vendor-resources/${stylist._id}/access-permissions`, { headers }),
+      ]);
+      const [registryPayload, accessPayload] = await Promise.all([
+        registryResponse.json().catch(() => ({})),
+        accessResponse.json().catch(() => ({})),
+      ]);
+      if (!registryResponse.ok || !accessResponse.ok) {
+        throw new Error(accessPayload.message || registryPayload.message || "Failed to load staff access");
+      }
+      setAccessRegistry(Array.isArray(registryPayload.groups) ? registryPayload.groups : []);
+      setAccessPermissions(Array.isArray(accessPayload.permissions) ? accessPayload.permissions : []);
+    } catch (error) {
+      setAccessError(error.message || "Failed to load staff access");
+    } finally {
+      setAccessLoading(false);
+    }
+  };
+
+  const saveAccessPermissions = async () => {
+    if (!accessStaff?._id) return;
+    setAccessSaving(true);
+    setAccessError("");
+    try {
+      const token = getVendorToken(vendorId) || "";
+      const response = await fetch(
+        `${API_BASE_URL}/api/vendor-resources/${accessStaff._id}/access-permissions`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ permissions: accessPermissions }),
+        }
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Failed to save staff access");
+      setStylists((current) => current.map((stylist) =>
+        stylist._id === accessStaff._id
+          ? { ...stylist, dashboardPermissions: payload.permissions || [] }
+          : stylist
+      ));
+      setAccessStaff(null);
+      setAccessRegistry([]);
+      setAccessPermissions([]);
+    } catch (error) {
+      setAccessError(error.message || "Failed to save staff access");
+    } finally {
+      setAccessSaving(false);
+    }
+  };
+
+  const allAccessPermissionIds = accessRegistry.flatMap((group) =>
+    (group.permissions || []).map((permission) => permission.id)
+  );
 
   const saveEligibility = async () => {
     if (!vendorId || !effectiveMonth) return;
@@ -398,7 +548,7 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                 <strong>{stylist.phone || "-"}</strong>
               </p>
               <p className="stylist-meta">
-                <span>Role</span>
+                <span>Designation</span>
                 <strong>{stylist.role || "-"}</strong>
               </p>
               <p className="stylist-meta">
@@ -441,6 +591,15 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                 </label>
               </div>
               <div className="stylist-card-actions">
+                {canManageAccess ? (
+                  <button
+                    className="stylist-access-btn"
+                    type="button"
+                    onClick={() => openAccessModal(stylist)}
+                  >
+                    Manage Access
+                  </button>
+                ) : null}
                 <button
                   className="stylist-edit-btn"
                   type="button"
@@ -486,13 +645,63 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
               </label>
 
               <label className="stylist-field">
-                <span>Role</span>
+                <span>Designation</span>
                 <input
                   value={formData.role}
                   onChange={(event) => handleChange("role", event.target.value)}
-                  placeholder="Enter role"
+                  placeholder="Enter designation"
                 />
               </label>
+
+              <label className="stylist-billing-selection-field">
+                <input
+                  type="checkbox"
+                  checked={formData.showInBillingStylistSelection}
+                  onChange={(event) =>
+                    handleChange("showInBillingStylistSelection", event.target.checked)
+                  }
+                />
+                <span>Show in Billing &amp; Appointments</span>
+              </label>
+
+              {canManageQuickLoginPasscode ? (
+                <section className="stylist-quick-login-field">
+                  <div>
+                    <strong>Quick Login Passcode <small>(optional)</small></strong>
+                    <span>
+                      {editingStylist?.quickLoginPasscodeConfigured
+                        ? "Configured. Enter a new passcode to reset it."
+                        : "Not configured. Leave blank to keep Quick Login unavailable."}
+                    </span>
+                  </div>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    pattern="[0-9]{4}"
+                    maxLength={4}
+                    value={formData.quickLoginPasscode}
+                    onChange={(event) =>
+                      handleChange(
+                        "quickLoginPasscode",
+                        event.target.value.replace(/\D/g, "").slice(0, 4)
+                      )
+                    }
+                    placeholder={editingStylist?.quickLoginPasscodeConfigured ? "Reset with 4 digits" : "Enter 4 digits"}
+                    aria-label="Quick Login Passcode"
+                  />
+                  {editingStylist?.quickLoginPasscodeConfigured ? (
+                    <button
+                      type="button"
+                      className="stylist-remove-passcode-btn"
+                      onClick={removeQuickLoginPasscode}
+                      disabled={submitting || removingPasscode}
+                    >
+                      {removingPasscode ? "Removing..." : "Remove Passcode"}
+                    </button>
+                  ) : null}
+                </section>
+              ) : null}
 
               <div className="stylist-incentive-fields">
                 <p>Optional incentive settings · effective from this month ({effectiveMonth || "current month"})</p>
@@ -562,6 +771,67 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
           </div>
         </div>
       )}
+
+      {accessStaff ? (
+        <div className="stylist-modal-overlay" onClick={closeAccessModal}>
+          <section
+            className="stylist-modal stylist-access-modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-access-title"
+          >
+            <header className="stylist-access-header">
+              <div>
+                <span>Dashboard Access</span>
+                <h3 id="staff-access-title">{accessStaff.name}</h3>
+                <p>{accessStaff.role || "No designation"}</p>
+              </div>
+              <button type="button" onClick={closeAccessModal} aria-label="Close Manage Access">×</button>
+            </header>
+
+            {accessLoading ? <div className="stylists-state">Loading screen permissions...</div> : null}
+            {accessError ? <div className="stylist-access-error" role="alert">{accessError}</div> : null}
+            {!accessLoading && accessRegistry.length ? (
+              <>
+                <div className="stylist-access-bulk-actions">
+                  <button type="button" onClick={() => setAccessPermissions(allAccessPermissionIds)}>Select All</button>
+                  <button type="button" onClick={() => setAccessPermissions([])}>Deselect All</button>
+                </div>
+                <div className="stylist-access-groups">
+                  {accessRegistry.map((group) => (
+                    <fieldset key={group.id}>
+                      <legend>{group.label}</legend>
+                      <div className="stylist-access-options">
+                        {(group.permissions || []).map((permission) => (
+                          <label key={permission.id}>
+                            <input
+                              type="checkbox"
+                              checked={accessPermissions.includes(permission.id)}
+                              onChange={(event) => setAccessPermissions((current) =>
+                                event.target.checked
+                                  ? [...new Set([...current, permission.id])]
+                                  : current.filter((id) => id !== permission.id)
+                              )}
+                            />
+                            <span>{permission.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <footer className="stylist-form-actions stylist-access-footer">
+              <button className="stylist-cancel-btn" type="button" onClick={closeAccessModal} disabled={accessSaving}>Cancel</button>
+              <button className="stylist-save-btn" type="button" onClick={saveAccessPermissions} disabled={accessLoading || accessSaving || !accessRegistry.length}>
+                {accessSaving ? "Saving..." : "Save Access"}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

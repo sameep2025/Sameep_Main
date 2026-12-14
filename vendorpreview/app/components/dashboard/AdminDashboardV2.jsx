@@ -63,7 +63,18 @@ function Comparison({ today, yesterday, available }) {
   );
 }
 
-export default function AdminDashboardV2({ active, vendorId, navigationGroups, businessName, logoUrl }) {
+export default function AdminDashboardV2({
+  active,
+  vendorId,
+  navigationGroups,
+  businessName,
+  logoUrl,
+  operator,
+  overviewAllowed = true,
+  permissionsLoaded = true,
+  noScreenAccess = false,
+  onLogout,
+}) {
   const [summary, setSummary] = useState(null);
   const [summaryStatus, setSummaryStatus] = useState("idle");
   const [summaryLoadedKey, setSummaryLoadedKey] = useState("");
@@ -83,7 +94,7 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
   const loadedAppointmentsRef = useRef("");
 
   useEffect(() => {
-    if (!active || !vendorId) return undefined;
+    if (!active || !vendorId || !overviewAllowed || !permissionsLoaded) return undefined;
     const requestKey = `${vendorId}:${summaryRetry}`;
     if (loadedSummaryRef.current === requestKey) return undefined;
     loadedSummaryRef.current = requestKey;
@@ -119,10 +130,10 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
       controller.abort();
       if (!settled && loadedSummaryRef.current === requestKey) loadedSummaryRef.current = "";
     };
-  }, [active, vendorId, summaryRetry]);
+  }, [active, overviewAllowed, permissionsLoaded, vendorId, summaryRetry]);
 
   useEffect(() => {
-    if (!active || !vendorId) return undefined;
+    if (!active || !vendorId || !overviewAllowed || !permissionsLoaded) return undefined;
     const requestKey = `${vendorId}:${trendRetry}`;
     if (loadedTrendRef.current === requestKey) return undefined;
     loadedTrendRef.current = requestKey;
@@ -163,10 +174,10 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
       controller.abort();
       if (!settled && loadedTrendRef.current === requestKey) loadedTrendRef.current = "";
     };
-  }, [active, vendorId, trendRetry]);
+  }, [active, overviewAllowed, permissionsLoaded, vendorId, trendRetry]);
 
   useEffect(() => {
-    if (!active || !vendorId) return undefined;
+    if (!active || !vendorId || !overviewAllowed || !permissionsLoaded) return undefined;
     const requestKey = `${vendorId}:${appointmentsRetry}`;
     if (loadedAppointmentsRef.current === requestKey) return undefined;
     loadedAppointmentsRef.current = requestKey;
@@ -202,7 +213,7 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
       controller.abort();
       if (!settled && loadedAppointmentsRef.current === requestKey) loadedAppointmentsRef.current = "";
     };
-  }, [active, vendorId, appointmentsRetry]);
+  }, [active, overviewAllowed, permissionsLoaded, vendorId, appointmentsRetry]);
 
   const todayNetCollected = finiteNumberOrNull(summary?.todayNetCollected);
   const todayBills = finiteNumberOrNull(summary?.todayOrders);
@@ -214,11 +225,13 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
     ? finiteNumberOrNull(yesterdayPoint?.netCollected ?? 0)
     : null;
   const navigationItems = navigationGroups.flatMap((group) => group.items);
+  const authorizedNavigationItems = navigationItems.filter((item) => !item.locked);
   const quickActions = QUICK_ACTIONS.map((action) => {
     const navigationItem = navigationItems.find((item) => item.id === action.id);
     return navigationItem ? { ...action, ...navigationItem } : null;
   }).filter(Boolean);
-  const profitLossAction = navigationItems.find((item) => item.id === "profit-loss")?.onSelect;
+  const profitLossItem = navigationItems.find((item) => item.id === "profit-loss");
+  const profitLossAction = !profitLossItem?.locked ? profitLossItem?.onSelect : undefined;
   const visibleSummaryStatus = summaryLoadedKey === `${vendorId}:${summaryRetry}` ? summaryStatus : "loading";
   const visibleTrendStatus = trendLoadedKey === `${vendorId}:${trendRetry}` ? trendStatus : "loading";
   const visibleAppointmentsStatus = appointmentsLoadedKey === `${vendorId}:${appointmentsRetry}` ? appointmentsStatus : "loading";
@@ -229,7 +242,9 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
         groups={navigationGroups}
         businessName={businessName}
         logoUrl={logoUrl}
+        operator={operator}
         onDrawerOpenChange={setDrawerOpen}
+        onLogout={onLogout}
       />
       <main className="admin-v2-main">
         <header className="admin-v2-welcome">
@@ -243,7 +258,14 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
         {active && !drawerOpen ? (
           <nav className="admin-v2-quick-toolbar" aria-label="Quick Actions">
             {quickActions.map((item) => (
-              <button type="button" key={item.id} onClick={item.onSelect}>
+              <button
+                type="button"
+                key={item.id}
+                className={item.locked ? "locked" : ""}
+                disabled={item.locked}
+                aria-disabled={item.locked ? "true" : undefined}
+                onClick={item.locked ? undefined : item.onSelect}
+              >
                 <span className="admin-v2-quick-toolbar-icon"><DashboardNavIcon name={item.icon} /></span>
                 <span className="admin-v2-quick-toolbar-desktop-label">{item.desktopLabel}</span>
                 <span className="admin-v2-quick-toolbar-mobile-label">{item.mobileLabel}</span>
@@ -252,7 +274,34 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
           </nav>
         ) : null}
 
-        <section className="admin-v2-primary-card" aria-label="Today's net collected">
+        {!permissionsLoaded ? (
+          <section className="admin-v2-access-state" role="status">
+            <h2>Loading your dashboard access...</h2>
+          </section>
+        ) : null}
+
+        {permissionsLoaded && !overviewAllowed ? (
+          <section className="admin-v2-access-state" role="status">
+            <h2>{noScreenAccess ? "No dashboard access assigned" : "Dashboard overview is restricted"}</h2>
+            <p>
+              {noScreenAccess
+                ? "Please contact the business owner to request access."
+                : "Choose an authorized module below or from the Menu."}
+            </p>
+            {!noScreenAccess ? (
+              <div className="admin-v2-authorized-shortcuts" aria-label="Authorized modules">
+                {authorizedNavigationItems.map((item) => (
+                  <button type="button" key={item.id} onClick={item.onSelect}>
+                    <span className="admin-v2-nav-icon"><DashboardNavIcon name={item.icon} /></span>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {permissionsLoaded && overviewAllowed ? <section className="admin-v2-primary-card" aria-label="Today's net collected">
           <div className="admin-v2-primary-icon"><LuIndianRupee aria-hidden="true" /></div>
           <div>
             <span>Today&apos;s Net Collected</span>
@@ -268,22 +317,22 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
               <LuRefreshCw aria-hidden="true" /> Retry
             </button>
           ) : null}
-        </section>
+        </section> : null}
 
-        <section className="admin-v2-kpi-grid" aria-label="Dashboard metrics">
+        {permissionsLoaded && overviewAllowed ? <section className="admin-v2-kpi-grid" aria-label="Dashboard metrics">
           <article><LuReceiptText aria-hidden="true" /><span>Today&apos;s Bills</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(todayBills)}</strong></article>
           <article><LuCalendarDays aria-hidden="true" /><span>Today&apos;s Appointments</span><strong>{visibleAppointmentsStatus === "loading" ? "..." : formatMetric(appointments)}</strong>{visibleAppointmentsStatus === "error" ? <button type="button" onClick={() => setAppointmentsRetry((value) => value + 1)}>Retry</button> : null}</article>
           <article><LuTrendingUp aria-hidden="true" /><span>Current Month</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(monthNetCollected, (value) => currency.format(value))}</strong></article>
           <article><LuIndianRupee aria-hidden="true" /><span>Average Bill Value</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(averageBillValue, (value) => currency.format(value))}</strong></article>
-        </section>
+        </section> : null}
 
-        <MonthEndForecastCard
+        {permissionsLoaded && overviewAllowed && profitLossAction ? <MonthEndForecastCard
           active={active}
           vendorId={vendorId}
           onViewFullProfitLoss={profitLossAction}
-        />
+        /> : null}
 
-        <section className="admin-v2-panel admin-v2-trend-panel">
+        {permissionsLoaded && overviewAllowed ? <section className="admin-v2-panel admin-v2-trend-panel">
           <div className="admin-v2-section-heading">
             <div><span>Revenue trend</span><h2>Last Seven Days Net Collected</h2></div>
             {visibleTrendStatus === "error" ? <button type="button" className="admin-v2-retry" onClick={() => setTrendRetry((value) => value + 1)}><LuRefreshCw aria-hidden="true" /> Retry</button> : null}
@@ -300,7 +349,7 @@ export default function AdminDashboardV2({ active, vendorId, navigationGroups, b
               defaultType="line"
             />
           ) : null}
-        </section>
+        </section> : null}
 
       </main>
     </div>

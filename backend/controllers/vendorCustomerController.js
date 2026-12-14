@@ -12,6 +12,61 @@ const {
   validateOptionalCustomerName,
 } = require("../utils/customerName");
 const { getStoredPaymentAllocation } = require("../services/paymentAllocationService");
+const {
+  buildInternalBillingOperator,
+} = require("../services/billingOperatorAttributionService");
+const {
+  validateOptionalCustomerMonthDay,
+} = require("../utils/customerOccasionDate");
+const {
+  getVendorCustomerAssociationSource,
+  loadVendorCustomerDirectory,
+  loadVendorCustomerOccasions,
+} = require("../services/vendorCustomerDirectoryService");
+
+const CUSTOMER_PROFILE_BODY_FIELDS = new Set([
+  "vendorId",
+  "customerId",
+  "phone",
+  "name",
+  "birthdayMonthDay",
+  "anniversaryMonthDay",
+]);
+
+function hasOwn(source, key) {
+  return Object.prototype.hasOwnProperty.call(source || {}, key);
+}
+
+function buildCustomerProfileUpdates(body = {}) {
+  const unsupportedFields = Object.keys(body).filter(
+    (field) => !CUSTOMER_PROFILE_BODY_FIELDS.has(field)
+  );
+  if (unsupportedFields.length) {
+    return { ok: false, message: "Unsupported customer profile field" };
+  }
+
+  const updates = {};
+  if (hasOwn(body, "name")) {
+    const nameValidation = validateOptionalCustomerName(body.name, { allowEmpty: true });
+    if (!nameValidation.ok) return nameValidation;
+    updates.displayName = nameValidation.value;
+  }
+
+  for (const [field, label] of [
+    ["birthdayMonthDay", "Birthday"],
+    ["anniversaryMonthDay", "Anniversary"],
+  ]) {
+    if (!hasOwn(body, field)) continue;
+    const validation = validateOptionalCustomerMonthDay(body[field], label);
+    if (!validation.ok) return validation;
+    updates[field] = validation.value;
+  }
+
+  if (!Object.keys(updates).length) {
+    return { ok: false, message: "No customer profile changes supplied" };
+  }
+  return { ok: true, updates };
+}
 
 function normalizePhoneQuery(phone = "") {
   return String(phone || "").replace(/\D/g, "");
@@ -117,23 +172,8 @@ async function searchVendorCustomers({ vendorId, searchText, limit = 10 }) {
   if (!tokens.length) return [];
 
   const vendorObjectId = new mongoose.Types.ObjectId(vendorId);
-  const [profiles, billedCustomerIds] = await Promise.all([
-    VendorCustomerProfile.find({ vendorId: vendorObjectId })
-      .select("customerId displayName updatedAt")
-      .limit(1000)
-      .lean(),
-    BillingSession.distinct("customerId", {
-      vendorId: vendorObjectId,
-      customerId: { $ne: null },
-    }),
-  ]);
-
-  const candidateIds = new Set([
-    ...profiles.map((profile) => String(profile.customerId || "")).filter(Boolean),
-    ...billedCustomerIds.map((id) => String(id || "")).filter(Boolean),
-  ]);
-
   const digitTokens = tokens.map(normalizePhoneQuery).filter((token) => token.length >= 3);
+  let phoneCustomerIds = [];
   if (digitTokens.length) {
     const phoneRegex = { $regex: digitTokens.map(escapeRegex).join("|") };
     const phoneMatches = await Customer.find({
@@ -142,26 +182,47 @@ async function searchVendorCustomers({ vendorId, searchText, limit = 10 }) {
       .select("_id")
       .limit(100)
       .lean();
-    phoneMatches.forEach((customer) => candidateIds.add(String(customer._id)));
+    phoneCustomerIds = phoneMatches.map((customer) => customer._id);
   }
+
+  const nameConditions = tokens.map((token) => ({
+    displayName: { $regex: escapeRegex(token), $options: "i" },
+  }));
+  const profileMatch = {
+    vendorId: vendorObjectId,
+    $or: [
+      { $and: nameConditions },
+      ...(phoneCustomerIds.length ? [{ customerId: { $in: phoneCustomerIds } }] : []),
+    ],
+  };
+  const [profiles, billedCustomerIds] = await Promise.all([
+    VendorCustomerProfile.find(profileMatch)
+      .select("customerId displayName birthdayMonthDay anniversaryMonthDay updatedAt")
+      .sort({ displayName: 1, customerId: 1 })
+      .limit(100)
+      .lean(),
+    phoneCustomerIds.length
+      ? BillingSession.distinct("customerId", {
+          vendorId: vendorObjectId,
+          customerId: { $in: phoneCustomerIds },
+        })
+      : [],
+  ]);
+
+  const candidateIds = new Set([
+    ...profiles.map((profile) => String(profile.customerId || "")).filter(Boolean),
+    ...billedCustomerIds.map((id) => String(id || "")).filter(Boolean),
+  ]);
 
   const validCandidateIds = Array.from(candidateIds).filter((id) => mongoose.Types.ObjectId.isValid(id));
   if (!validCandidateIds.length) return [];
 
-  const [customers, profileRows] = await Promise.all([
-    Customer.find({ _id: { $in: validCandidateIds } })
-      .select("phone fullNumber")
-      .lean(),
-    VendorCustomerProfile.find({
-      vendorId: vendorObjectId,
-      customerId: { $in: validCandidateIds },
-    })
-      .select("customerId displayName updatedAt")
-      .lean(),
-  ]);
+  const customers = await Customer.find({ _id: { $in: validCandidateIds } })
+    .select("phone fullNumber")
+    .lean();
 
   const profileMap = new Map(
-    profileRows.map((profile) => [String(profile.customerId), profile])
+    profiles.map((profile) => [String(profile.customerId), profile])
   );
   const vendorScopedIds = new Set([
     ...profiles.map((profile) => String(profile.customerId || "")).filter(Boolean),
@@ -177,6 +238,8 @@ async function searchVendorCustomers({ vendorId, searchText, limit = 10 }) {
       return {
         customerId: String(customer._id),
         name,
+        birthdayMonthDay: String(profile.birthdayMonthDay || ""),
+        anniversaryMonthDay: String(profile.anniversaryMonthDay || ""),
         phone: customer.phone || customer.fullNumber || "",
         fullNumber: customer.fullNumber || "",
         digits,
@@ -333,6 +396,7 @@ exports.getVendorCustomer = async (req, res) => {
         redeemed: transaction?.redeemValue ?? redeemed,
         createdAt: bill.createdAt,
         transactionDate: bill.createdAt,
+        billedBy: buildInternalBillingOperator(bill.billedBy),
         pointsEarned: ledger?.points ?? earned,
         expiryDate: ledger?.expiryDate || null,
         daysLeft,
@@ -528,6 +592,8 @@ exports.getVendorCustomerProfile = async (req, res) => {
         phone: customer.phone || customer.fullNumber || "",
         fullNumber: customer.fullNumber || "",
         name: normalizeCustomerName(profile?.displayName || ""),
+        birthdayMonthDay: String(profile?.birthdayMonthDay || ""),
+        anniversaryMonthDay: String(profile?.anniversaryMonthDay || ""),
       },
     });
   } catch (err) {
@@ -541,7 +607,7 @@ exports.updateVendorCustomerName = async (req, res) => {
     const vendorId = String(req.vendorWriteAuth?.vendorId || req.body?.vendorId || "").trim();
     const customerId = String(req.body?.customerId || "").trim();
     const phone = req.body?.phone || "";
-    const validation = validateOptionalCustomerName(req.body?.name, { allowEmpty: true });
+    const validation = buildCustomerProfileUpdates(req.body || {});
 
     if (!vendorId) {
       return res.status(400).json({ success: false, message: "vendorId required" });
@@ -564,13 +630,14 @@ exports.updateVendorCustomerName = async (req, res) => {
     const profile = await VendorCustomerProfile.findOneAndUpdate(
       { vendorId, customerId: customer._id },
       {
-        $set: {
+        $set: validation.updates,
+        $setOnInsert: {
           vendorId,
           customerId: customer._id,
-          displayName: validation.value,
+          associationSource: "MANUAL",
         },
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
     ).lean();
 
     return res.json({
@@ -580,10 +647,122 @@ exports.updateVendorCustomerName = async (req, res) => {
         phone: customer.phone || customer.fullNumber || "",
         fullNumber: customer.fullNumber || "",
         name: normalizeCustomerName(profile?.displayName || ""),
+        birthdayMonthDay: String(profile?.birthdayMonthDay || ""),
+        anniversaryMonthDay: String(profile?.anniversaryMonthDay || ""),
       },
     });
   } catch (err) {
     console.error("updateVendorCustomerName error:", err);
     return res.status(500).json({ success: false, message: "Server error" });
   }
+};
+
+exports.getVendorCustomerDirectory = async (req, res) => {
+  try {
+    const vendorId = String(req.vendorWriteAuth?.vendorId || req.query?.vendorId || "").trim();
+    if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({ success: false, message: "Valid vendorId required" });
+    }
+
+    const data = await loadVendorCustomerDirectory({
+      vendorId,
+      search: req.query?.search || "",
+      limit: req.query?.limit,
+      offset: req.query?.offset,
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error("getVendorCustomerDirectory error:", err);
+    return res.status(500).json({ success: false, message: "Unable to load customers" });
+  }
+};
+
+exports.getVendorCustomerOccasions = async (req, res) => {
+  try {
+    const vendorId = String(req.vendorWriteAuth?.vendorId || req.query?.vendorId || "").trim();
+    if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({ success: false, message: "Valid vendorId required" });
+    }
+    const data = await loadVendorCustomerOccasions({
+      vendorId,
+      occasionType: req.query?.occasionType,
+      upcomingDays: req.query?.upcomingDays,
+      limit: req.query?.limit,
+      offset: req.query?.offset,
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    if (err?.statusCode) {
+      return res.status(err.statusCode).json({ success: false, message: err.message, code: err.code });
+    }
+    console.error("getVendorCustomerOccasions error:", err);
+    return res.status(500).json({ success: false, message: "Unable to load customer occasions" });
+  }
+};
+
+exports.updateVendorCustomerDirectoryProfile = async (req, res) => {
+  try {
+    const vendorId = String(req.vendorWriteAuth?.vendorId || req.body?.vendorId || "").trim();
+    const requestedCustomerId = String(req.body?.customerId || "").trim();
+    const phone = req.body?.phone || "";
+    const validation = buildCustomerProfileUpdates(req.body || {});
+
+    if (!mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({ success: false, message: "Valid vendorId required" });
+    }
+    if (!validation.ok) {
+      return res.status(400).json({ success: false, message: validation.message });
+    }
+
+    let customer = null;
+    if (requestedCustomerId && mongoose.Types.ObjectId.isValid(requestedCustomerId)) {
+      customer = await Customer.findById(requestedCustomerId).lean();
+      if (!customer) {
+        return res.status(404).json({ success: false, message: "Customer not found" });
+      }
+    }
+    const associationPhone = customer?.phone || customer?.fullNumber || phone;
+    const associationSource = await getVendorCustomerAssociationSource({
+      vendorId,
+      customerId: customer?._id || requestedCustomerId,
+      phone: associationPhone,
+    });
+    if (!associationSource) {
+      return res.status(404).json({ success: false, message: "Customer is not associated with this business" });
+    }
+
+    if (!customer) customer = await findOrCreateCustomerByPhone(phone);
+    if (!customer) {
+      return res.status(404).json({ success: false, message: "Customer not found" });
+    }
+
+    const profile = await VendorCustomerProfile.findOneAndUpdate(
+      { vendorId, customerId: customer._id },
+      {
+        $set: validation.updates,
+        $setOnInsert: { vendorId, customerId: customer._id, associationSource: associationSource || "LEGACY" },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
+    ).lean();
+
+    return res.json({
+      success: true,
+      data: {
+        customerId: String(customer._id),
+        phone: customer.phone || customer.fullNumber || "",
+        fullNumber: customer.fullNumber || "",
+        name: normalizeCustomerName(profile?.displayName || ""),
+        birthdayMonthDay: String(profile?.birthdayMonthDay || ""),
+        anniversaryMonthDay: String(profile?.anniversaryMonthDay || ""),
+      },
+    });
+  } catch (err) {
+    console.error("updateVendorCustomerDirectoryProfile error:", err);
+    return res.status(500).json({ success: false, message: "Unable to update customer" });
+  }
+};
+
+exports._private = {
+  buildCustomerProfileUpdates,
+  searchVendorCustomers,
 };

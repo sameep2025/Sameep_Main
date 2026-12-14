@@ -9,8 +9,9 @@ const Session = require("../models/Session");
 const LoginHistory = require("../models/LoginHistory");
 const DummyVendor = require("../models/DummyVendor");
 const Vendor = require("../models/Vendor");
+const VendorResource = require("../models/VendorResource");
 const { getSessionValidityHours } = require("../utils/sessionConfig");
-const { requireCustomerSession } = require("../utils/authMiddleware");
+const { requireCustomerSession, validateCustomerSession } = require("../utils/authMiddleware");
 const { requireAdminAuth } = require("../utils/adminAuthMiddleware");
 const { requireCustomerSelfOrAdmin } = require("../utils/customerRecordAuth");
 const { deductOTP, hasAvailableOTPBalance } = require("../services/vendorWalletService");
@@ -30,6 +31,9 @@ const {
 const {
   loadAdminCustomersWithBusinesses,
 } = require("../services/adminCustomerBusinessLinkService");
+const vendorQuickLoginCredentialService = require("../services/vendorQuickLoginCredentialService");
+const authenticationThrottleService = require("../services/authenticationThrottleService");
+const { createPrincipalSession } = require("../services/vendorPrincipalSessionService");
 
 const router = express.Router();
 
@@ -143,46 +147,9 @@ async function createVendorSessionForCustomer({
   vendorId,
   categoryId,
   deviceInfo,
+  authMethod = "PASSCODE",
 }) {
-  const hours = await getSessionValidityHours(4);
   const now = new Date();
-  const expiryTime = new Date(now.getTime() + hours * 60 * 60 * 1000);
-
-  const sessionFilter = { isActive: true };
-  if (vendorId) sessionFilter.vendorId = String(vendorId);
-  if (categoryId) sessionFilter.categoryId = String(categoryId);
-
-  const activeSessions = await Session.find(sessionFilter);
-  for (const s of activeSessions) {
-    try {
-      const logoutTime = now;
-      await Session.updateOne({ _id: s._id }, { $set: { isActive: false, expiryTime: logoutTime } });
-
-      const existingHist = await LoginHistory.findOne({
-        userId: customer._id,
-        loginTime: s.loginTime,
-        expiryTime: s.expiryTime,
-      });
-
-      if (existingHist) {
-        if (!existingHist.logoutTime) existingHist.logoutTime = logoutTime;
-        existingHist.status = "expired";
-        await existingHist.save();
-      } else {
-        await LoginHistory.create({
-          userId: customer._id,
-          loginTime: s.loginTime,
-          expiryTime: s.expiryTime || logoutTime,
-          logoutTime,
-          deviceInfo: s.deviceInfo || "",
-          status: "expired",
-        });
-      }
-    } catch (sessErr) {
-      console.error("Failed to terminate existing session on vendor passcode login:", sessErr?.message || sessErr);
-    }
-  }
-
   try {
     const activeHist = await LoginHistory.find({ userId: customer._id, status: "active" });
     for (const h of activeHist) {
@@ -191,17 +158,17 @@ async function createVendorSessionForCustomer({
       await h.save();
     }
   } catch (histErr) {
-    console.error("Failed to expire existing LoginHistory on vendor passcode login:", histErr?.message || histErr);
+    console.error("Failed to expire existing owner LoginHistory:", histErr?.message || histErr);
   }
 
-  const session = await Session.create({
-    userId: customer._id,
-    vendorId: vendorId ? String(vendorId) : "",
-    categoryId: categoryId ? String(categoryId) : "",
-    authMethod: "PASSCODE",
-    loginTime: now,
-    expiryTime,
-    isActive: true,
+  const result = await createPrincipalSession({
+    ownerCustomerId: customer._id,
+    vendorId,
+    categoryId,
+    authMethod,
+    principalType: "OWNER",
+    principalId: customer._id,
+    actorName: String(customer.displayName || "Owner").trim() || "Owner",
     deviceInfo,
   });
 
@@ -209,27 +176,15 @@ async function createVendorSessionForCustomer({
     await LoginHistory.create({
       userId: customer._id,
       loginTime: now,
-      expiryTime,
+      expiryTime: result.session.expiryTime,
       logoutTime: null,
       deviceInfo: deviceInfo || "",
       status: "active",
     });
   } catch (lhErr) {
-    console.error("Failed to create LoginHistory after vendor passcode login:", lhErr?.message || lhErr);
+    console.error("Failed to create owner LoginHistory:", lhErr?.message || lhErr);
   }
-
-  const payload = {
-    customerId: String(customer._id),
-    vendorId: vendorId ? String(vendorId) : "",
-    categoryId: categoryId ? String(categoryId) : "",
-    sessionId: String(session._id),
-    authMethod: "PASSCODE",
-  };
-  const token = jwt.sign(payload, getJwtSecret(), { expiresIn: `${hours}h` });
-  await Session.updateOne({ _id: session._id }, { $set: { token } });
-  session.token = token;
-
-  return { session, token };
+  return result;
 }
 
 // helper: log duration
@@ -422,6 +377,8 @@ router.post("/admin-impersonate", async (req, res) => {
         categoryId: categoryId ? String(categoryId) : "",
         sessionId: String(session._id),
         authMethod: "ADMIN_IMPERSONATION",
+        principalType: "ADMIN",
+        principalId: String(session.principalId || session.actorId || ""),
       };
       token = jwt.sign(payload, getJwtSecret(), { expiresIn: `${hours}h` });
       if (token) {
@@ -483,16 +440,15 @@ router.post("/vendor-passcode", requireCustomerSession, async (req, res) => {
       return res.status(403).json({ message: "Vendor owner session required" });
     }
 
-    const passcodeHash = await bcrypt.hash(passcode, 10);
-    await DummyVendor.updateOne(
-      { _id: dummyVendor._id, customerId },
-      {
-        $set: {
-          "vendorLogin.passcodeHash": passcodeHash,
-          "vendorLogin.passcodeUpdatedAt": new Date(),
-        },
-      }
-    );
+    await vendorQuickLoginCredentialService.configureOwnerPasscode({
+      vendorId: dummyVendor._id,
+      ownerCustomerId: customerId,
+      passcode,
+      actor: {
+        actorType: authMethod === "ADMIN_IMPERSONATION" ? "ADMIN" : "OWNER",
+        actorId: String(req.auth?.actorId || customerId),
+      },
+    });
 
     return res.json({
       success: true,
@@ -500,6 +456,13 @@ router.post("/vendor-passcode", requireCustomerSession, async (req, res) => {
     });
   } catch (err) {
     console.error("POST /api/customers/vendor-passcode error:", err?.message || err);
+    if (err instanceof vendorQuickLoginCredentialService.VendorQuickLoginCredentialError) {
+      return res.status(err.statusCode || 400).json({
+        success: false,
+        code: err.code,
+        message: err.message,
+      });
+    }
     res.status(500).json({ message: "Failed to update vendor passcode" });
   }
 });
@@ -528,7 +491,12 @@ router.post("/vendor-passcode-login", otpVerifyLimiter, async (req, res) => {
       return res.status(401).json({ message: VENDOR_PASSCODE_AUTH_MESSAGE });
     }
 
-    const [customer, dummyVendor] = await Promise.all([
+    await authenticationThrottleService.consumeVendorPasscodeAttempt({
+      vendorId,
+      ipAddress: getRequesterKey(req),
+    });
+
+    const [customer, dummyVendor, configuredCredential] = await Promise.all([
       Customer.findOne({ fullNumber: mobile }),
       DummyVendor.findOne({
         _id: vendorId,
@@ -536,6 +504,7 @@ router.post("/vendor-passcode-login", otpVerifyLimiter, async (req, res) => {
       })
         .select("_id customerId categoryId businessName vendorLogin.passcodeUpdatedAt +vendorLogin.passcodeHash")
         .lean(),
+      vendorQuickLoginCredentialService.findConfiguredCredential({ vendorId, passcode }),
     ]);
 
     const passcodeHash = dummyVendor?.vendorLogin?.passcodeHash || "";
@@ -545,13 +514,26 @@ router.post("/vendor-passcode-login", otpVerifyLimiter, async (req, res) => {
       dummyVendor.customerId &&
       String(dummyVendor.customerId) === String(customer._id);
 
-    if (!ownsVendor || !passcodeHash) {
+    if (!ownsVendor) {
       recordVendorPasscodeFailure(attemptKey);
       return res.status(401).json({ message: VENDOR_PASSCODE_AUTH_MESSAGE });
     }
 
-    const passcodeMatches = await bcrypt.compare(passcode, passcodeHash);
-    if (!passcodeMatches) {
+    const ownerMatches = passcodeHash ? await bcrypt.compare(passcode, passcodeHash) : false;
+    let staff = null;
+    let staffMatches = false;
+    if (configuredCredential?.subjectType === "STAFF" && configuredCredential?.passcodeHash) {
+      [staff, staffMatches] = await Promise.all([
+        VendorResource.findOne({
+          _id: configuredCredential.subjectId,
+          vendorId: dummyVendor._id,
+          status: "Active",
+        }).select("_id name role status dashboardPermissions").lean(),
+        bcrypt.compare(passcode, configuredCredential.passcodeHash),
+      ]);
+    }
+
+    if (!ownerMatches && (!staff || !staffMatches)) {
       recordVendorPasscodeFailure(attemptKey);
       return res.status(401).json({ message: VENDOR_PASSCODE_AUTH_MESSAGE });
     }
@@ -559,22 +541,67 @@ router.post("/vendor-passcode-login", otpVerifyLimiter, async (req, res) => {
     clearVendorPasscodeFailures(attemptKey);
 
     const deviceInfo = req.headers["user-agent"] || "";
-    const { session, token } = await createVendorSessionForCustomer({
-      customer,
-      vendorId: dummyVendor._id,
-      categoryId: categoryId || dummyVendor.categoryId || "",
-      deviceInfo,
-    });
+    const isStaff = !ownerMatches;
+    const { session, token } = isStaff
+      ? await createPrincipalSession({
+          ownerCustomerId: customer._id,
+          vendorId: dummyVendor._id,
+          categoryId: categoryId || dummyVendor.categoryId || "",
+          authMethod: "STAFF_PASSCODE",
+          principalType: "STAFF",
+          principalId: staff._id,
+          actorName: staff.name || "Staff",
+          actorDesignation: staff.role || "",
+          credentialVersion: Number(configuredCredential.credentialVersion || 0),
+          deviceInfo,
+        })
+      : await createVendorSessionForCustomer({
+          customer,
+          vendorId: dummyVendor._id,
+          categoryId: categoryId || dummyVendor.categoryId || "",
+          deviceInfo,
+        });
 
     return res.json({
       message: "verified",
-      customer,
-      session,
+      customer: isStaff
+        ? { _id: staff._id, displayName: staff.name || "Staff" }
+        : customer,
+      session: isStaff
+        ? {
+            _id: session._id,
+            vendorId: session.vendorId,
+            categoryId: session.categoryId,
+            authMethod: session.authMethod,
+            principalType: session.principalType,
+            principalId: session.principalId,
+            actorName: session.actorName,
+            actorDesignation: session.actorDesignation,
+            loginTime: session.loginTime,
+            expiryTime: session.expiryTime,
+            isActive: session.isActive,
+            token,
+          }
+        : session,
       token,
-      role: "vendor",
-      displayName: dummyVendor.businessName || "Vendor",
+      role: isStaff ? "staff" : "vendor",
+      displayName: isStaff ? staff.name || "Staff" : dummyVendor.businessName || "Vendor",
+      actor: isStaff
+        ? { type: "STAFF", id: String(staff._id), name: staff.name || "Staff", designation: staff.role || "" }
+        : { type: "OWNER", id: String(customer._id), name: customer.displayName || "Owner" },
+      permissions: isStaff && Array.isArray(staff.dashboardPermissions)
+        ? staff.dashboardPermissions.map(String)
+        : undefined,
     });
   } catch (err) {
+    if (err instanceof authenticationThrottleService.AuthenticationRateLimitError) {
+      res.set("Retry-After", String(err.retryAfterSeconds));
+      return res.status(429).json({
+        message: err.message,
+        code: err.code,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+    }
     console.error("POST /api/customers/vendor-passcode-login error:", err?.message || err);
     res.status(500).json({ message: "Failed to login with vendor passcode" });
   }
@@ -587,62 +614,18 @@ router.post("/session-status-token", async (req, res) => {
     const { token } = req.body || {};
     if (!token) return res.status(400).json({ message: "token required" });
 
-    let decoded;
-    try {
-      decoded = jwt.verify(token, getJwtSecret());
-    } catch (e) {
-      return res.json({ status: "invalid_token" });
-    }
-
-    const customerId = decoded.customerId;
-    const vendorId = decoded.vendorId || "";
-    const categoryId = decoded.categoryId || "";
-    const sessionId = decoded.sessionId || null;
-    if (!customerId) return res.status(400).json({ message: "Invalid token payload" });
-
-    const now = new Date();
-    const filter = { userId: customerId, isActive: true };
-    if (vendorId) filter.vendorId = String(vendorId);
-    if (categoryId) filter.categoryId = String(categoryId);
-    if (sessionId) filter._id = sessionId;
-
-    const session = await Session.findOne(filter)
-      .sort({ loginTime: -1 })
-      .lean();
-
-    if (!session) {
-      return res.json({ status: "no_session" });
-    }
-
-    if (session.expiryTime && new Date(session.expiryTime) > now) {
+    const result = await validateCustomerSession(token);
+    if (result.ok) {
       return res.json({
         status: "active",
-        loginTime: session.loginTime,
-        expiryTime: session.expiryTime,
-        deviceInfo: session.deviceInfo || "",
+        loginTime: result.session.loginTime,
+        expiryTime: result.session.expiryTime,
+        deviceInfo: result.session.deviceInfo || "",
+        principalType: result.principalType,
+        permissions: result.principalType === "STAFF" ? result.dashboardPermissions : undefined,
       });
     }
-
-    // Expired: move to login history if not already recorded, then deactivate
-    const existing = await LoginHistory.findOne({
-      userId: customerId,
-      loginTime: session.loginTime,
-      expiryTime: session.expiryTime,
-    }).lean();
-
-    if (!existing) {
-      await LoginHistory.create({
-        userId: customerId,
-        loginTime: session.loginTime,
-        expiryTime: session.expiryTime,
-        logoutTime: session.expiryTime,
-        deviceInfo: session.deviceInfo || "",
-        status: "expired",
-      });
-    }
-
-    await Session.updateOne({ _id: session._id }, { $set: { isActive: false } });
-    return res.json({ status: "expired" });
+    return res.json({ status: result.code || "no_session" });
   } catch (err) {
     console.error("POST /api/customers/session-status-token error:", err.message);
     res.status(500).json({ message: "Failed to load session status from token" });
@@ -665,7 +648,7 @@ router.post("/logout", async (req, res) => {
 
     const customerId = decoded.customerId;
     const sessionId = decoded.sessionId || null;
-    if (!customerId) return res.status(400).json({ message: "Invalid token payload" });
+    if (!sessionId) return res.status(400).json({ message: "Invalid token payload" });
 
     const now = new Date();
 
@@ -680,8 +663,9 @@ router.post("/logout", async (req, res) => {
 
     // Update latest active LoginHistory for this user
     try {
-      const hist = await LoginHistory.findOne({ userId: customerId, status: "active" })
-        .sort({ loginTime: -1 });
+      const hist = customerId
+        ? await LoginHistory.findOne({ userId: customerId, status: "active" }).sort({ loginTime: -1 })
+        : null;
       if (hist) {
         hist.logoutTime = now;
         hist.status = "expired";
@@ -786,110 +770,13 @@ router.post("/verify-otp", otpVerifyLimiter, async (req, res) => {
 
       // Session management: create a new session using app-config validity
       try {
-        const hours = await getSessionValidityHours(4); // default 4h if not configured
-        const now = new Date();
-        const expiryTime = new Date(now.getTime() + hours * 60 * 60 * 1000);
-
-        // Terminate ANY existing active sessions for this vendor/category scope,
-        // regardless of which customer originally created them. This guarantees
-        // only one active session for this page at a time (admin vs vendor vs
-        // customer).
-        const sessionFilter = {
-          isActive: true,
-        };
-        if (vendorId) sessionFilter.vendorId = String(vendorId);
-        if (categoryId) sessionFilter.categoryId = String(categoryId);
-
-        const activeSessions = await Session.find(sessionFilter);
-        for (const s of activeSessions) {
-          try {
-            const logoutTime = now;
-            await Session.updateOne({ _id: s._id }, { $set: { isActive: false, expiryTime: logoutTime } });
-
-            const existingHist = await LoginHistory.findOne({
-              userId: customer._id,
-              loginTime: s.loginTime,
-              expiryTime: s.expiryTime,
-            });
-
-            if (existingHist) {
-              if (!existingHist.logoutTime) existingHist.logoutTime = logoutTime;
-              existingHist.status = "expired";
-              await existingHist.save();
-            } else {
-              await LoginHistory.create({
-                userId: customer._id,
-                loginTime: s.loginTime,
-                expiryTime: s.expiryTime || logoutTime,
-                logoutTime,
-                deviceInfo: s.deviceInfo || "",
-                status: "expired",
-              });
-            }
-          } catch (sessErr) {
-            console.error("Failed to terminate existing session on new OTP login:", sessErr?.message || sessErr);
-          }
-        }
-
-        // Also expire any other active LoginHistory rows for this customer (e.g., previous admin logins)
-        try {
-          const activeHist = await LoginHistory.find({ userId: customer._id, status: "active" });
-          for (const h of activeHist) {
-            if (!h.logoutTime) h.logoutTime = now;
-            h.status = "expired";
-            await h.save();
-          }
-        } catch (histErr) {
-          console.error("Failed to expire existing LoginHistory on new OTP login:", histErr?.message || histErr);
-        }
-
-        // Create a new active session
-        const session = await Session.create({
-          userId: customer._id,
-          vendorId: vendorId ? String(vendorId) : "",
-          categoryId: categoryId ? String(categoryId) : "",
-          authMethod: "OTP",
-          loginTime: now,
-          expiryTime,
-          isActive: true,
+        const { session, token } = await createVendorSessionForCustomer({
+          customer,
+          vendorId,
+          categoryId,
           deviceInfo,
+          authMethod: "OTP",
         });
-
-        try {
-          await LoginHistory.create({
-            userId: customer._id,
-            loginTime: now,
-            expiryTime,
-            logoutTime: null,
-            deviceInfo: deviceInfo || "",
-            status: "active",
-          });
-        } catch (lhErr) {
-          console.error("Failed to create initial LoginHistory after OTP verify:", lhErr?.message || lhErr);
-        }
-
-        // Issue a JWT auth token scoped to this customer + vendor + category + session
-        let token = null;
-        try {
-          const payload = {
-            customerId: String(customer._id),
-            vendorId: vendorId ? String(vendorId) : "",
-            categoryId: categoryId ? String(categoryId) : "",
-            sessionId: String(session._id),
-            authMethod: "OTP",
-          };
-          // Align token expiry with session expiry in hours
-          const hours = await getSessionValidityHours(4);
-          token = jwt.sign(payload, getJwtSecret(), { expiresIn: `${hours}h` });
-
-          // Persist token on the session document for audit/debug
-          if (token) {
-            await Session.updateOne({ _id: session._id }, { $set: { token } });
-            session.token = token;
-          }
-        } catch (jwtErr) {
-          console.error("Failed to generate JWT token after OTP verify:", jwtErr?.message || jwtErr);
-        }
 
         return res.json({ message: "verified", customer, session, token, role, displayName });
       } catch (sessionErr) {
@@ -916,6 +803,10 @@ router.post("/scope-session", requireCustomerSession, async (req, res) => {
     const vendorId = String(req.body?.vendorId || "").trim();
     const categoryId = String(req.body?.categoryId || "").trim();
 
+    if (req.auth?.principalType !== "OWNER") {
+      return res.status(403).json({ message: "Vendor owner session required" });
+    }
+
     if (!customerId || !vendorId) {
       return res.status(400).json({ message: "vendorId is required" });
     }
@@ -937,51 +828,17 @@ router.post("/scope-session", requireCustomerSession, async (req, res) => {
       return res.status(403).json({ message: "Vendor owner session required" });
     }
 
-    const hours = await getSessionValidityHours(4);
-    const now = new Date();
-    const expiryTime = new Date(now.getTime() + hours * 60 * 60 * 1000);
     const deviceInfo = req.headers["user-agent"] || "";
-
-    try {
-      await Session.updateMany(
-        {
-          userId: customerId,
-          vendorId,
-          ...(categoryId ? { categoryId } : {}),
-          isActive: true,
-        },
-        { $set: { isActive: false, expiryTime: now } }
-      );
-    } catch (expireErr) {
-      console.error("scope-session expire existing error:", expireErr?.message || expireErr);
-    }
-
-    const session = await Session.create({
-      userId: customerId,
+    const { session, token } = await createPrincipalSession({
+      ownerCustomerId: customerId,
       vendorId,
       categoryId,
       authMethod: req.auth?.authMethod || "UNKNOWN",
-      loginTime: now,
-      expiryTime,
-      isActive: true,
+      principalType: "OWNER",
+      principalId: customerId,
+      actorName: req.auth?.session?.actorName || "Owner",
       deviceInfo,
     });
-
-    const token = jwt.sign(
-      {
-        customerId,
-        vendorId,
-        categoryId,
-        sessionId: String(session._id),
-        authMethod: req.auth?.authMethod || "UNKNOWN",
-      },
-      getJwtSecret(),
-      { expiresIn: `${hours}h` }
-    );
-
-    if (token) {
-      await Session.updateOne({ _id: session._id }, { $set: { token } });
-    }
 
     return res.json({
       message: "session_scoped",
@@ -1007,13 +864,49 @@ router.get("/session-context", requireCustomerSession, async (req, res) => {
     const customerId = String(req.auth?.customerId || "").trim();
     const scopedVendorId = String(req.auth?.vendorId || "").trim();
     const scopedCategoryId = String(req.auth?.categoryId || "").trim();
+    const principalType = String(req.auth?.principalType || "OWNER").trim();
+    const principalId = String(req.auth?.principalId || "").trim();
+
+    if (principalType === "STAFF") {
+      const [staff, vendor] = await Promise.all([
+        VendorResource.findOne({ _id: principalId, vendorId: scopedVendorId, status: "Active" })
+          .select("_id name role dashboardPermissions")
+          .lean(),
+        DummyVendor.findById(scopedVendorId)
+          .select("_id businessName categoryId status subdomain customDomain")
+          .lean(),
+      ]);
+      if (!staff || !vendor) return res.status(401).json({ message: "Session invalid or expired" });
+      return res.json({
+        customer: null,
+        role: "staff",
+        displayName: staff.name || "Staff",
+        actor: {
+          type: "STAFF",
+          id: String(staff._id),
+          name: staff.name || "Staff",
+          designation: staff.role || "",
+        },
+        permissions: Array.isArray(staff.dashboardPermissions)
+          ? staff.dashboardPermissions.map(String)
+          : [],
+        vendor: {
+          _id: String(vendor._id),
+          businessName: vendor.businessName || "",
+          categoryId: vendor.categoryId ? String(vendor.categoryId) : scopedCategoryId,
+          status: vendor.status || "",
+          subdomain: vendor.subdomain || "",
+          customDomain: vendor.customDomain || "",
+        },
+      });
+    }
 
     if (!customerId) {
       return res.status(400).json({ message: "Invalid customer session" });
     }
 
     const customer = await Customer.findById(customerId)
-      .select("_id countryCode phone fullNumber")
+      .select("_id countryCode phone fullNumber displayName")
       .lean();
 
     if (!customer) {
@@ -1036,11 +929,24 @@ router.get("/session-context", requireCustomerSession, async (req, res) => {
 
     const role = vendor ? "vendor" : "guest";
     const displayName = vendor?.businessName || "Guest";
+    const session = req.auth?.session || {};
+    const actorType = principalType === "ADMIN" ? "ADMIN" : "OWNER";
+    const actorName = actorType === "ADMIN"
+      ? String(session.actorName || "YNOT Admin").trim() || "YNOT Admin"
+      : String(session.actorName || customer.displayName || "Owner").trim() || "Owner";
 
     return res.json({
       customer,
       role,
       displayName,
+      actor: {
+        type: actorType,
+        id: String(session.actorId || principalId || customerId),
+        name: actorName,
+        designation: actorType === "ADMIN"
+          ? "YNOT Admin"
+          : String(session.actorDesignation || "Owner").trim() || "Owner",
+      },
       vendor: vendor
         ? {
             _id: String(vendor._id),

@@ -17,7 +17,13 @@ async function resolveVendorCustomerId(vendorId) {
   return dummyVendor?.customerId || null;
 }
 
-async function createAdminImpersonationHandoff({ adminId, vendorId, categoryId = "", now = new Date() }) {
+async function createAdminImpersonationHandoff({
+  adminId,
+  adminName = "",
+  vendorId,
+  categoryId = "",
+  now = new Date(),
+}) {
   const customerId = await resolveVendorCustomerId(vendorId);
   if (!customerId) {
     const error = new Error("No customer linked to this vendor for admin impersonation");
@@ -33,6 +39,12 @@ async function createAdminImpersonationHandoff({ adminId, vendorId, categoryId =
     vendorId: String(vendorId),
     categoryId: String(categoryId || ""),
     authMethod: "ADMIN_IMPERSONATION",
+    principalType: "ADMIN",
+    principalId: String(adminId),
+    actorType: "ADMIN",
+    actorId: String(adminId),
+    actorName: String(adminName || "YNOT Admin").trim() || "YNOT Admin",
+    actorDesignation: "",
     loginTime: now,
     expiryTime: expiresAt,
     isActive: false,

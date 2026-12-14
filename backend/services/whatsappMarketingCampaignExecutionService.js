@@ -12,6 +12,9 @@ const {
   resolveCampaignRecipients,
 } = require("./whatsappMarketingCampaignService");
 const { loadVendorMetaConnection } = require("../controllers/vendorWhatsappMarketingController");
+const {
+  getVendorCustomerAssociationSource,
+} = require("./vendorCustomerDirectoryService");
 
 const ACTIVE_CAMPAIGN_STATUSES = ["QUEUED", "RUNNING"];
 const TERMINAL_RECIPIENT_STATUSES = ["ACCEPTED", "SENT", "DELIVERED", "READ", "FAILED", "CANCELLED"];
@@ -34,6 +37,8 @@ function getCampaignSelection(campaign) {
     filters: campaign.sourceSegment?.filters || {},
     selectedCustomerIds: campaign.selection?.selectedCustomerIds || [],
     excludedCustomerIds: campaign.selection?.excludedCustomerIds || [],
+    selectedRecipientKeys: campaign.selection?.selectedRecipientKeys || [],
+    excludedRecipientKeys: campaign.selection?.excludedRecipientKeys || [],
   };
 }
 
@@ -216,6 +221,7 @@ async function queueCampaignExecution({ vendorId, campaignId, confirmed, depende
     selection: getCampaignSelection(campaign),
     template,
     offerDetails: campaign.offerDetails,
+    materializeIdentities: true,
   });
   const eligibleRecipients = recipientResult.recipients.filter((recipient) => recipient.eligible);
   if (!eligibleRecipients.length) {
@@ -413,6 +419,22 @@ async function processClaimedCampaignRecipient(recipient, options = {}) {
         { $set: { status: "CANCELLED", failureCode: "CAMPAIGN_NOT_ACTIVE", lastStatusAt: new Date() } }
       );
       return { status: "CANCELLED" };
+    }
+    const resolveAssociation = dependencies.getVendorCustomerAssociationSource || getVendorCustomerAssociationSource;
+    const associationSource = await resolveAssociation({
+      vendorId: recipient.vendorId,
+      customerId: recipient.customerId,
+      phone: recipient.normalizedPhone,
+    });
+    if (!associationSource) {
+      await RecipientModel.updateOne(
+        { _id: recipient._id, status: "PROCESSING", leaseToken: recipient.leaseToken },
+        {
+          $set: { status: "CANCELLED", failureCode: "CUSTOMER_NOT_ASSOCIATED", lastStatusAt: new Date() },
+          $unset: { leaseToken: "", leaseExpiresAt: "" },
+        }
+      );
+      return { status: "CANCELLED", code: "CUSTOMER_NOT_ASSOCIATED" };
     }
     const consent = await ConsentModel.findOne({
       vendorId: recipient.vendorId,

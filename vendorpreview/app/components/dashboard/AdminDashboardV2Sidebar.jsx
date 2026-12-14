@@ -14,6 +14,7 @@ import {
   LuIndianRupee,
   LuList,
   LuLock,
+  LuLogOut,
   LuMegaphone,
   LuMenu,
   LuMessageCircle,
@@ -55,7 +56,14 @@ export function DashboardNavIcon({ name }) {
   return <Icon aria-hidden="true" />;
 }
 
-export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl, onDrawerOpenChange }) {
+export default function AdminDashboardV2Sidebar({
+  groups,
+  businessName,
+  logoUrl,
+  operator,
+  onDrawerOpenChange,
+  onLogout,
+}) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [failedLogoUrl, setFailedLogoUrl] = useState("");
@@ -64,6 +72,12 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl,
   const displayBusinessName = String(businessName || "").trim() || "Your Business";
   const normalizedLogoUrl = String(logoUrl || "").trim();
   const showLogo = normalizedLogoUrl && failedLogoUrl !== normalizedLogoUrl;
+  const operatorName = String(operator?.name || "").trim();
+  const operatorType = String(operator?.type || "").trim().toUpperCase();
+  const operatorDesignation = String(
+    operator?.designation || (operatorType === "ADMIN" ? "YNOT Admin" : operatorType === "OWNER" ? "Owner" : "")
+  ).trim();
+  const operatorTitle = [operatorName, operatorDesignation].filter(Boolean).join(" · ");
   const updateDrawerOpen = (open) => {
     setDrawerOpen(open);
     onDrawerOpenChange?.(open);
@@ -108,6 +122,7 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl,
   }, [drawerOpen, onDrawerOpenChange]);
 
   const navigate = (item) => {
+    if (item.locked) return;
     updateDrawerOpen(false);
     item.onSelect();
   };
@@ -195,16 +210,37 @@ export default function AdminDashboardV2Sidebar({ groups, businessName, logoUrl,
                 <button
                   type="button"
                   key={item.id}
-                  title={desktopCollapsed ? item.label : undefined}
+                  className={item.locked ? "locked" : ""}
+                  title={desktopCollapsed ? `${item.label}${item.locked ? " (access restricted)" : ""}` : undefined}
+                  aria-disabled={item.locked ? "true" : undefined}
+                  disabled={item.locked}
                   onClick={() => navigate(item)}
                 >
                   <span className="admin-v2-nav-icon"><DashboardNavIcon name={item.icon} /></span>
                   <span className="admin-v2-nav-label">{item.label}</span>
+                  {item.locked ? <LuLock className="admin-v2-nav-lock" aria-label="Access restricted" /> : null}
                 </button>
               ))}
             </section>
           ))}
         </nav>
+        {onLogout ? (
+          <div className="admin-v2-sidebar-footer">
+            {operatorName ? (
+              <div className="admin-v2-operator-identity" title={operatorTitle} aria-label={`Logged in as ${operatorTitle}`}>
+                <span className="admin-v2-operator-icon"><LuUser aria-hidden="true" /></span>
+                <span className="admin-v2-operator-copy">
+                  <strong>{operatorName}</strong>
+                  {operatorDesignation ? <small>{operatorDesignation}</small> : null}
+                </span>
+              </div>
+            ) : null}
+            <button type="button" onClick={onLogout} title={desktopCollapsed ? "Logout" : undefined}>
+              <LuLogOut aria-hidden="true" />
+              <span>Logout</span>
+            </button>
+          </div>
+        ) : null}
       </aside>
     </div>
   );

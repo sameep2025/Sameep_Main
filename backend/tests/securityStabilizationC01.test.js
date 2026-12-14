@@ -59,6 +59,7 @@ test("admin handoff stores only a hash in an inactive short-lived existing Sessi
   const now = new Date("2030-01-01T00:00:00.000Z");
   const result = await createAdminImpersonationHandoff({
     adminId: "admin-1",
+    adminName: "admin@ynot.co.in",
     vendorId: "507f1f77bcf86cd799439011",
     categoryId: "category-1",
     now,
@@ -66,6 +67,9 @@ test("admin handoff stores only a hash in an inactive short-lived existing Sessi
 
   assert.equal(created.isActive, false);
   assert.equal(created.authMethod, "ADMIN_IMPERSONATION");
+  assert.equal(created.actorType, "ADMIN");
+  assert.equal(created.actorId, "admin-1");
+  assert.equal(created.actorName, "admin@ynot.co.in");
   assert.match(created.token, /^admin-handoff:[a-f0-9]{64}$/);
   assert.equal(created.token.includes(result.code), false);
   assert.equal(result.expiresAt.getTime() - now.getTime(), HANDOFF_TTL_MS);

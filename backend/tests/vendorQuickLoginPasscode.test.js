@@ -11,6 +11,8 @@ const Customer = require("../models/Customer");
 const DummyVendor = require("../models/DummyVendor");
 const LoginHistory = require("../models/LoginHistory");
 const Session = require("../models/Session");
+const vendorQuickLoginCredentialService = require("../services/vendorQuickLoginCredentialService");
+const authenticationThrottleService = require("../services/authenticationThrottleService");
 const customerRoutes = require("../routes/customerRoutes");
 
 const customerRoutesSource = fs.readFileSync(
@@ -19,6 +21,10 @@ const customerRoutesSource = fs.readFileSync(
 );
 const dummyVendorSource = fs.readFileSync(
   path.join(__dirname, "../models/DummyVendor.js"),
+  "utf8"
+);
+const credentialServiceSource = fs.readFileSync(
+  path.join(__dirname, "../services/vendorQuickLoginCredentialService.js"),
   "utf8"
 );
 
@@ -179,12 +185,35 @@ async function withMockedPasscodeModels(fn) {
     sessionFind: Session.find,
     sessionCreate: Session.create,
     sessionUpdateOne: Session.updateOne,
+    sessionUpdateMany: Session.updateMany,
     loginHistoryFind: LoginHistory.find,
     loginHistoryFindOne: LoginHistory.findOne,
     loginHistoryCreate: LoginHistory.create,
+    configureOwnerPasscode: vendorQuickLoginCredentialService.configureOwnerPasscode,
+    findConfiguredCredential: vendorQuickLoginCredentialService.findConfiguredCredential,
+    consumeVendorPasscodeAttempt: authenticationThrottleService.consumeVendorPasscodeAttempt,
   };
 
   try {
+    vendorQuickLoginCredentialService.configureOwnerPasscode = async ({
+      vendorId,
+      ownerCustomerId,
+      passcode,
+    }) => {
+      const passcodeHash = await bcrypt.hash(passcode, 10);
+      await DummyVendor.updateOne(
+        { _id: vendorId, customerId: ownerCustomerId },
+        {
+          $set: {
+            "vendorLogin.passcodeHash": passcodeHash,
+            "vendorLogin.passcodeUpdatedAt": new Date(),
+          },
+        }
+      );
+      return { configured: true, credentialVersion: 1 };
+    };
+    vendorQuickLoginCredentialService.findConfiguredCredential = async () => null;
+    authenticationThrottleService.consumeVendorPasscodeAttempt = async () => undefined;
     await fn();
   } finally {
     AppConfig.findOne = originals.appConfigFindOne;
@@ -195,9 +224,13 @@ async function withMockedPasscodeModels(fn) {
     Session.find = originals.sessionFind;
     Session.create = originals.sessionCreate;
     Session.updateOne = originals.sessionUpdateOne;
+    Session.updateMany = originals.sessionUpdateMany;
     LoginHistory.find = originals.loginHistoryFind;
     LoginHistory.findOne = originals.loginHistoryFindOne;
     LoginHistory.create = originals.loginHistoryCreate;
+    vendorQuickLoginCredentialService.configureOwnerPasscode = originals.configureOwnerPasscode;
+    vendorQuickLoginCredentialService.findConfiguredCredential = originals.findConfiguredCredential;
+    authenticationThrottleService.consumeVendorPasscodeAttempt = originals.consumeVendorPasscodeAttempt;
   }
 }
 
@@ -253,6 +286,10 @@ function installPasscodeLoginMocks({
     state.sessionUpdates.push({ query, update });
     return { modifiedCount: 1 };
   };
+  Session.updateMany = async (query, update) => {
+    state.sessionUpdates.push({ query, update });
+    return { modifiedCount: activeSessions.length };
+  };
   Session.create = async (doc) => {
     state.sessionCreates.push(doc);
     return { _id: "65b96b8eada277fb26fa6404", ...doc };
@@ -294,16 +331,15 @@ test("vendor passcode set/reset accepts only matching 4-digit values and hashes 
   const section = routeSection("/vendor-passcode");
   const validationIndex = section.indexOf("isValidVendorPasscode(passcode)");
   const matchIndex = section.indexOf("passcode !== confirmPasscode");
-  const hashIndex = section.indexOf("bcrypt.hash(passcode, 10)");
-  const updateIndex = section.indexOf('"vendorLogin.passcodeHash": passcodeHash');
+  const serviceIndex = section.indexOf("configureOwnerPasscode");
 
   assert.notEqual(validationIndex, -1);
   assert.notEqual(matchIndex, -1);
-  assert.notEqual(hashIndex, -1);
-  assert.notEqual(updateIndex, -1);
-  assert.ok(validationIndex < hashIndex);
-  assert.ok(matchIndex < hashIndex);
-  assert.ok(hashIndex < updateIndex);
+  assert.notEqual(serviceIndex, -1);
+  assert.ok(validationIndex < serviceIndex);
+  assert.ok(matchIndex < serviceIndex);
+  assert.match(credentialServiceSource, /bcrypt\.hash\(passcode, 10\)/);
+  assert.match(credentialServiceSource, /"vendorLogin\.passcodeHash": passcodeHash/);
   assert.doesNotMatch(section, /passcodeHash.*res\.json/);
 });
 
@@ -312,18 +348,18 @@ test("vendor passcode login resolves customer and intended DummyVendor before co
   const customerIndex = section.indexOf("Customer.findOne({ fullNumber: mobile })");
   const vendorIndex = section.indexOf("DummyVendor.findOne");
   const ownerIndex = section.indexOf("String(dummyVendor.customerId) === String(customer._id)");
-  const hashExistsIndex = section.indexOf("!ownsVendor || !passcodeHash");
+  const ownershipIndex = section.indexOf("if (!ownsVendor)");
   const compareIndex = section.indexOf("bcrypt.compare(passcode, passcodeHash)");
 
   assert.notEqual(customerIndex, -1);
   assert.notEqual(vendorIndex, -1);
   assert.notEqual(ownerIndex, -1);
-  assert.notEqual(hashExistsIndex, -1);
+  assert.notEqual(ownershipIndex, -1);
   assert.notEqual(compareIndex, -1);
   assert.ok(customerIndex < compareIndex);
   assert.ok(vendorIndex < compareIndex);
   assert.ok(ownerIndex < compareIndex);
-  assert.ok(hashExistsIndex < compareIndex);
+  assert.ok(ownershipIndex < compareIndex);
   assert.match(section, /\+vendorLogin\.passcodeHash/);
 });
 
@@ -353,20 +389,18 @@ test("failed vendor passcode login uses generic errors and does not terminate se
 });
 
 test("successful vendor passcode login creates normal vendor session and JWT duration from app config", () => {
-  const helperStart = customerRoutesSource.indexOf("async function createVendorSessionForCustomer");
-  const helperEnd = customerRoutesSource.indexOf("// helper: log duration", helperStart);
-  const helper = customerRoutesSource.slice(helperStart, helperEnd);
+  const principalSessionSource = fs.readFileSync(
+    path.join(__dirname, "../services/vendorPrincipalSessionService.js"),
+    "utf8"
+  );
   const route = routeSection("/vendor-passcode-login");
 
-  assert.match(helper, /getSessionValidityHours\(4\)/);
-  assert.match(helper, /Session\.find\(sessionFilter\)/);
-  assert.match(helper, /Session\.updateOne\(\{ _id: s\._id \}/);
-  assert.match(helper, /Session\.create\(\{/);
-  assert.match(helper, /authMethod: "PASSCODE"/);
-  assert.match(helper, /jwt\.sign\(payload, getJwtSecret\(\), \{ expiresIn: `\$\{hours\}h` \}\)/);
-  assert.match(helper, /Session\.updateOne\(\{ _id: session\._id \}, \{ \$set: \{ token \} \}\)/);
-  assert.match(route, /role: "vendor"/);
-  assert.match(route, /displayName: dummyVendor\.businessName/);
+  assert.match(principalSessionSource, /getSessionValidityHours\(4\)/);
+  assert.match(principalSessionSource, /SessionModel\.updateMany/);
+  assert.match(principalSessionSource, /SessionModel\.create\(\{/);
+  assert.match(principalSessionSource, /jwt\.sign\(payload, getJwtSecret\(\), \{ expiresIn: `\$\{hours\}h` \}\)/);
+  assert.match(route, /authMethod: "STAFF_PASSCODE"/);
+  assert.match(route, /isStaff \? "staff" : "vendor"/);
 });
 
 test("vendor passcode login rate limits repeated failures by normalized mobile and requester", () => {
@@ -564,7 +598,7 @@ test("correct mobile and vendor passcode succeeds, selects hash explicitly, and 
     assert.equal(response.payload.role, "vendor");
     assert.equal(response.payload.displayName, "Demo Salon");
     assert.match(state.dummySelect, /\+vendorLogin\.passcodeHash/);
-    assert.equal(state.sessionUpdates[0].query._id, oldSession._id);
+    assert.match(state.sessionUpdates[0].query.$or[0].sessionPrincipalKey, /OWNER/);
     assert.equal(state.sessionUpdates[0].update.$set.isActive, false);
     assert.equal(state.sessionCreates[0].authMethod, "PASSCODE");
     assert.equal(String(state.sessionCreates[0].vendorId), VENDOR_ID);

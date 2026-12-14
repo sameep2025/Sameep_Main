@@ -7,9 +7,13 @@ const { normalizeWhatsappRecipientPhone } = require("../utils/whatsappRecipientP
 const {
   resolveCustomerAnalyticsSegment,
 } = require("../controllers/customerAnalyticsController");
+const {
+  materializeDirectoryCustomer,
+  resolveVendorCustomerDirectorySelection,
+} = require("./vendorCustomerDirectoryService");
 
 const MAX_CAMPAIGN_RECIPIENTS = 500;
-const SEGMENTS = new Set(["top_spenders", "repeat", "inactive", "threshold"]);
+const SEGMENTS = new Set(["top_spenders", "repeat", "inactive", "threshold", "directory"]);
 
 class WhatsappMarketingCampaignError extends Error {
   constructor(message, code, statusCode = 400) {
@@ -47,6 +51,30 @@ function normalizeObjectIdList(values, fieldName) {
   return result;
 }
 
+function normalizeRecipientKeyList(values, fieldName) {
+  if (!Array.isArray(values)) return [];
+  if (values.length > MAX_CAMPAIGN_RECIPIENTS) {
+    throw new WhatsappMarketingCampaignError(
+      `${fieldName} list exceeds the ${MAX_CAMPAIGN_RECIPIENTS}-recipient limit`,
+      "campaign_recipient_limit_exceeded",
+      409
+    );
+  }
+  const result = [];
+  const seen = new Set();
+  for (const value of values) {
+    const key = String(value || "").trim().toLowerCase();
+    if (!/^customer:[a-f\d]{24}$/.test(key) && !/^phone:[6-9]\d{9}$/.test(key)) {
+      throw new WhatsappMarketingCampaignError("Invalid directory customer selection", "invalid_campaign_customer_selection");
+    }
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(key);
+    }
+  }
+  return result;
+}
+
 function normalizeSelectionInput(body = {}) {
   const selection = body.selection || body;
   const mode = String(selection.mode || "EXPLICIT").trim().toUpperCase();
@@ -65,7 +93,15 @@ function normalizeSelectionInput(body = {}) {
     selection.excludedCustomerIds,
     "excluded customer"
   );
-  return {
+  const selectedRecipientKeys = normalizeRecipientKeyList(
+    selection.selectedRecipientKeys,
+    "selected directory customer"
+  );
+  const excludedRecipientKeys = normalizeRecipientKeyList(
+    selection.excludedRecipientKeys,
+    "excluded directory customer"
+  );
+  const normalized = {
     mode,
     segment,
     filters: {
@@ -77,6 +113,15 @@ function normalizeSelectionInput(body = {}) {
     selectedCustomerIds,
     excludedCustomerIds,
   };
+  if (segment === "directory") {
+    normalized.filters.search = String(selection.filters?.search || body.filters?.search || "").trim().slice(0, 100);
+    normalized.filters.directoryView = String(selection.filters?.directoryView || body.filters?.directoryView || "").trim().toLowerCase();
+    normalized.filters.occasionType = String(selection.filters?.occasionType || body.filters?.occasionType || "ALL").trim().toUpperCase();
+    normalized.filters.upcomingDays = selection.filters?.upcomingDays ?? body.filters?.upcomingDays ?? 7;
+    normalized.selectedRecipientKeys = selectedRecipientKeys;
+    normalized.excludedRecipientKeys = excludedRecipientKeys;
+  }
+  return normalized;
 }
 
 async function loadVendorDisplay(vendorId, dependencies = {}) {
@@ -95,22 +140,49 @@ async function resolveCampaignRecipients({
   selection,
   template = null,
   offerDetails = "",
+  materializeIdentities = false,
   dependencies = {},
 }) {
   const normalized = normalizeSelectionInput({ selection });
-  if (normalized.mode === "EXPLICIT" && !normalized.selectedCustomerIds.length) {
+  const explicitCount = normalized.segment === "directory"
+    ? normalized.selectedRecipientKeys.length
+    : normalized.selectedCustomerIds.length;
+  if (normalized.mode === "EXPLICIT" && !explicitCount) {
     return { selection: normalized, recipients: [], counts: { selected: 0, eligible: 0, ineligible: 0, excluded: 0 } };
   }
-  const resolveSegment = dependencies.resolveCustomerAnalyticsSegment || resolveCustomerAnalyticsSegment;
   const queryLimit = MAX_CAMPAIGN_RECIPIENTS + 1;
-  const rows = await resolveSegment({
-    vendorId,
-    segment: normalized.segment,
-    days: normalized.filters.inactiveDays,
-    threshold: normalized.filters.spendingThreshold,
-    customerIds: normalized.mode === "EXPLICIT" ? normalized.selectedCustomerIds : [],
-    limit: queryLimit,
-  });
+  let rows;
+  if (normalized.segment === "directory") {
+    const resolveDirectory = dependencies.resolveVendorCustomerDirectorySelection || resolveVendorCustomerDirectorySelection;
+    const resolved = await resolveDirectory({
+      vendorId,
+      mode: normalized.mode,
+      search: normalized.filters.search,
+      selectedKeys: normalized.selectedRecipientKeys,
+      excludedKeys: normalized.excludedRecipientKeys,
+      filters: normalized.filters,
+      limit: queryLimit,
+    });
+    rows = resolved.rows;
+    if (materializeIdentities) {
+      const materialize = dependencies.materializeDirectoryCustomer || materializeDirectoryCustomer;
+      const identified = [];
+      for (let start = 0; start < rows.length; start += 20) {
+        identified.push(...await Promise.all(rows.slice(start, start + 20).map((row) => materialize({ vendorId, row }))));
+      }
+      rows = identified;
+    }
+  } else {
+    const resolveSegment = dependencies.resolveCustomerAnalyticsSegment || resolveCustomerAnalyticsSegment;
+    rows = await resolveSegment({
+      vendorId,
+      segment: normalized.segment,
+      days: normalized.filters.inactiveDays,
+      threshold: normalized.filters.spendingThreshold,
+      customerIds: normalized.mode === "EXPLICIT" ? normalized.selectedCustomerIds : [],
+      limit: queryLimit,
+    });
+  }
   if (rows.length > MAX_CAMPAIGN_RECIPIENTS) {
     throw new WhatsappMarketingCampaignError(
       `This segment exceeds the ${MAX_CAMPAIGN_RECIPIENTS}-recipient draft limit`,
@@ -120,12 +192,16 @@ async function resolveCampaignRecipients({
   }
 
   const excluded = new Set(normalized.excludedCustomerIds);
-  const selectedRows = rows.filter((row) => !excluded.has(String(row.customerId)));
+  const excludedKeys = new Set(normalized.excludedRecipientKeys);
+  const selectedRows = rows.filter((row) => (
+    !excluded.has(String(row.customerId)) &&
+    !excludedKeys.has(String(row.associationKey || "").toLowerCase())
+  ));
   const ConsentModel = dependencies.WhatsappMarketingConsentModel || WhatsappMarketingConsent;
   const consents = selectedRows.length
     ? await ConsentModel.find({
         vendorId,
-        customerId: { $in: selectedRows.map((row) => row.customerId) },
+        customerId: { $in: selectedRows.map((row) => row.customerId).filter(Boolean) },
       }).lean()
     : [];
   const consentMap = new Map(consents.map((entry) => [String(entry.customerId), entry]));
@@ -156,7 +232,8 @@ async function resolveCampaignRecipients({
       if (!personalization[variable]) exclusionReasons.push(`MISSING_${variable.toUpperCase()}`);
     }
     return {
-      customerId: row.customerId,
+      customerId: row.customerId || "",
+      recipientKey: row.associationKey || `customer:${row.customerId}`,
       normalizedPhone: phone.valid ? phone.value : "",
       displayName: resolvedCustomerName,
       consentStatus,
@@ -174,7 +251,9 @@ async function resolveCampaignRecipients({
       selected: recipients.length,
       eligible,
       ineligible: recipients.length - eligible,
-      excluded: normalized.excludedCustomerIds.length,
+      excluded: normalized.segment === "directory"
+        ? normalized.excludedRecipientKeys.length
+        : normalized.excludedCustomerIds.length,
     },
   };
 }

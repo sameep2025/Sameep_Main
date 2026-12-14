@@ -18,6 +18,7 @@ function resourceModel(resources) {
     find(query) {
       assert.equal(String(query.vendorId), String(VENDOR_ID));
       assert.equal(query.status, "Active");
+      assert.deepEqual(query.showInBillingStylistSelection, { $ne: false });
       return {
         select() { return this; },
         lean: async () => resources,
@@ -96,6 +97,24 @@ test("invalid totals, duplicates and unavailable cross-vendor stylists fail clos
       VendorResourceModel: resourceModel([]),
     }),
     (error) => error instanceof BillingStylistAllocationError && error.code === "stylist_ownership_invalid"
+  );
+});
+
+test("billing performer validation accepts legacy/default-enabled staff and rejects explicit opt-out", async () => {
+  const eligible = await normalizeCartStylistAllocations({
+    cartItems: [{ stylistAllocations: [{ resourceId: STYLIST_A, allocationBps: 10000 }] }],
+    vendorId: VENDOR_ID,
+    VendorResourceModel: resourceModel([{ _id: STYLIST_A, name: "Legacy Stylist" }]),
+  });
+  assert.equal(eligible[0].resourceName, "Legacy Stylist");
+
+  await assert.rejects(
+    normalizeCartStylistAllocations({
+      cartItems: [{ stylistAllocations: [{ resourceId: STYLIST_A, allocationBps: 10000 }] }],
+      vendorId: VENDOR_ID,
+      VendorResourceModel: resourceModel([]),
+    }),
+    (error) => error.code === "stylist_ownership_invalid" && /ineligible/.test(error.message)
   );
 });
 

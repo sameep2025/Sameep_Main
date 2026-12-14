@@ -19,7 +19,10 @@ import {
   trackVendorPreviewPageView,
 } from "./utils/siteAnalytics";
 import { useRuntimeTeluguPreviewTranslation } from "./utils/runtimeTranslation";
-import { createSessionRevalidationTracker } from "./utils/sessionRevalidation.mjs";
+import {
+  createSessionRevalidationTracker,
+  isRecentIntentionalLogout,
+} from "./utils/sessionRevalidation.mjs";
 
 function normalizePreviewTemplateKey(value) {
   const normalized = String(value || "").trim().toLowerCase();
@@ -103,7 +106,7 @@ useEffect(() => {
     if (!token) {
       if (!isCurrentRequest()) return;
       const sessionEnded = tracker.clearObservedSession();
-      if (sessionEnded) {
+      if (sessionEnded && !isRecentIntentionalLogout(localStorage)) {
         setSessionAllowed(false);
         window.dispatchEvent(
           new CustomEvent("session-expired", { detail: { reason: "token_removed" } })
@@ -130,12 +133,17 @@ useEffect(() => {
           body: JSON.stringify({ token }),
         }
       );
+      const data = await res.json().catch(() => ({}));
 
       if (!isCurrentRequest()) return;
 
-      if (res.ok) {
+      if (res.ok && data?.status === "active") {
         setSessionAllowed(true);
-      } else if (res.status === 401 || res.status === 403) {
+      } else if (
+        res.status === 401 ||
+        res.status === 403 ||
+        ["no_session", "expired", "revoked", "invalid_token", "invalid_payload"].includes(data?.status)
+      ) {
         localStorage.removeItem("authToken");
         localStorage.removeItem("userData");
         tracker.clearObservedSession();

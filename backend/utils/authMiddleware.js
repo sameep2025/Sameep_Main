@@ -1,5 +1,7 @@
 const jwt = require("jsonwebtoken");
 const Session = require("../models/Session");
+const VendorResource = require("../models/VendorResource");
+const VendorQuickLoginCredential = require("../models/VendorQuickLoginCredential");
 const { getJwtSecret } = require("./jwtSecrets");
 
 // Extract token from Authorization: Bearer <token> or x-auth-token header or body.token
@@ -28,13 +30,19 @@ async function validateCustomerSession(token) {
   const categoryId = decoded.categoryId || "";
   const sessionId = decoded.sessionId || null;
 
-  if (!customerId) return { ok: false, code: "invalid_payload" };
+  const decodedPrincipalType = String(decoded.principalType || "").trim();
+  const decodedPrincipalId = String(decoded.principalId || "").trim();
+  if (!customerId && !(decodedPrincipalType === "STAFF" && decodedPrincipalId && sessionId)) {
+    return { ok: false, code: "invalid_payload" };
+  }
 
   const now = new Date();
-  const filter = { userId: customerId, isActive: true };
+  const filter = { isActive: true };
+  if (sessionId) filter._id = sessionId;
+  else filter.userId = customerId;
+  if (customerId) filter.userId = customerId;
   if (vendorId) filter.vendorId = String(vendorId);
   if (categoryId) filter.categoryId = String(categoryId);
-  if (sessionId) filter._id = sessionId;
 
   const session = await Session.findOne(filter).sort({ loginTime: -1 }).lean();
   if (!session) return { ok: false, code: "no_session" };
@@ -46,14 +54,52 @@ async function validateCustomerSession(token) {
     return { ok: false, code: "expired" };
   }
 
+  const principalType = String(session.principalType || session.actorType || "OWNER").trim();
+  const principalId = String(session.principalId || session.actorId || session.userId || "").trim();
+  if (
+    decodedPrincipalType &&
+    (decodedPrincipalType !== principalType || decodedPrincipalId !== principalId)
+  ) {
+    return { ok: false, code: "invalid_payload" };
+  }
+
+  let dashboardPermissions = [];
+  if (principalType === "STAFF") {
+    const [resource, credential] = await Promise.all([
+      VendorResource.findOne({ _id: principalId, vendorId, status: "Active" })
+        .select("_id dashboardPermissions")
+        .lean(),
+      VendorQuickLoginCredential.findOne({
+        vendorId,
+        subjectType: "STAFF",
+        subjectId: principalId,
+        configured: true,
+      }).select("credentialVersion").lean(),
+    ]);
+    const expectedVersion = Number(credential?.credentialVersion || 0);
+    const sessionVersion = Number(session.credentialVersion || 0);
+    const tokenVersion = Number(decoded.credentialVersion || 0);
+    if (!resource || !credential || expectedVersion !== sessionVersion || expectedVersion !== tokenVersion) {
+      await Session.updateOne({ _id: session._id }, { $set: { isActive: false, expiryTime: now } });
+      return { ok: false, code: "revoked" };
+    }
+    dashboardPermissions = Array.isArray(resource.dashboardPermissions)
+      ? resource.dashboardPermissions.map(String)
+      : [];
+  }
+
   return {
     ok: true,
-    customerId,
+    customerId: principalType === "STAFF" ? "" : String(customerId || session.userId || ""),
     vendorId,
     categoryId,
     sessionId,
     authMethod: session.authMethod || "UNKNOWN",
     sessionType: session.sessionType || "STANDARD",
+    principalType,
+    principalId,
+    credentialVersion: Number(session.credentialVersion || 0),
+    dashboardPermissions,
     session,
   };
 }
@@ -82,6 +128,13 @@ async function requireCustomerSession(req, res, next) {
       sessionId: result.sessionId,
       authMethod: result.authMethod,
       sessionType: result.sessionType,
+      actorType: result.session?.actorType || "",
+      actorId: result.session?.actorId || "",
+      principalType: result.principalType,
+      principalId: result.principalId,
+      credentialVersion: result.credentialVersion,
+      dashboardPermissions: result.dashboardPermissions,
+      session: result.session,
     };
 
     return next();

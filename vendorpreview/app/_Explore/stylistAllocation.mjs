@@ -2,6 +2,10 @@ export function formatAllocationPercent(allocationBps) {
   return String(Number(allocationBps || 0) / 100);
 }
 
+export function isBillingStylistSelectable(resource) {
+  return resource?.status === "Active" && resource?.showInBillingStylistSelection !== false;
+}
+
 export function buildEqualStylistAllocations(resources = []) {
   if (!resources.length) return [];
   const base = Math.floor(10000 / resources.length);

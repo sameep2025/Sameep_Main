@@ -32,8 +32,13 @@ function reasonLabel(reason) {
     MISSING_CUSTOMER_NAME: "Customer name required",
     MISSING_SALON_NAME: "Salon name unavailable",
     MISSING_OFFER_DETAILS: "Offer details required",
+    CUSTOMER_NOT_ASSOCIATED: "No longer associated with this business",
   };
   return labels[reason] || String(reason || "").replaceAll("_", " ").toLowerCase();
+}
+
+function recipientIdentity(recipient) {
+  return recipient?.recipientKey || recipient?.customerId || "";
 }
 
 export default function WhatsappCampaignComposer({
@@ -82,6 +87,8 @@ export default function WhatsappCampaignComposer({
             filters: campaign.sourceSegment.filters,
             selectedCustomerIds: campaign.selection.selectedCustomerIds,
             excludedCustomerIds: campaign.selection.excludedCustomerIds,
+            selectedRecipientKeys: campaign.selection.selectedRecipientKeys || [],
+            excludedRecipientKeys: campaign.selection.excludedRecipientKeys || [],
           };
           setCampaignStatus(savedStatus);
           setDeliveryCounts(campaign.deliveryCounts || null);
@@ -92,7 +99,7 @@ export default function WhatsappCampaignComposer({
           setSelection(savedSelection);
           setRecipients(campaign.recipients || []);
           setCounts(campaign.counts || {});
-          setPreviewCustomerId(campaign.recipients?.[0]?.customerId || "");
+          setPreviewCustomerId(recipientIdentity(campaign.recipients?.[0]));
           if (savedStatus === "DRAFT") {
             try {
               setResolving(true);
@@ -107,7 +114,7 @@ export default function WhatsappCampaignComposer({
               if (cancelled) return;
               setRecipients(refreshed.recipients || []);
               setCounts(refreshed.counts || {});
-              setPreviewCustomerId(refreshed.recipients?.[0]?.customerId || "");
+              setPreviewCustomerId(recipientIdentity(refreshed.recipients?.[0]));
             } catch (refreshError) {
               if (!cancelled) {
                 setCounts((current) => ({ ...current, eligible: 0 }));
@@ -166,9 +173,9 @@ export default function WhatsappCampaignComposer({
       setRecipients(data.recipients || []);
       setCounts(data.counts || {});
       setPreviewCustomerId((current) => (
-        data.recipients?.some((item) => item.customerId === current)
+        data.recipients?.some((item) => recipientIdentity(item) === current)
           ? current
-          : data.recipients?.[0]?.customerId || ""
+          : recipientIdentity(data.recipients?.[0])
       ));
       return data;
     } catch (resolveError) {
@@ -185,13 +192,24 @@ export default function WhatsappCampaignComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
-  function removeRecipient(customerId) {
+  function removeRecipient(recipient) {
+    const directorySelection = selection.segment === "directory";
+    const selectionId = recipient.customerId;
+    const selectionKey = recipient.recipientKey;
     const nextSelection = {
       ...selection,
-      selectedCustomerIds: selection.mode === "EXPLICIT"
-        ? (selection.selectedCustomerIds || []).filter((id) => id !== customerId)
+      selectedCustomerIds: !directorySelection && selection.mode === "EXPLICIT"
+        ? (selection.selectedCustomerIds || []).filter((id) => id !== selectionId)
         : selection.selectedCustomerIds || [],
-      excludedCustomerIds: [...new Set([...(selection.excludedCustomerIds || []), customerId])],
+      excludedCustomerIds: directorySelection
+        ? selection.excludedCustomerIds || []
+        : [...new Set([...(selection.excludedCustomerIds || []), selectionId])],
+      selectedRecipientKeys: directorySelection && selection.mode === "EXPLICIT"
+        ? (selection.selectedRecipientKeys || []).filter((key) => key !== selectionKey)
+        : selection.selectedRecipientKeys || [],
+      excludedRecipientKeys: directorySelection
+        ? [...new Set([...(selection.excludedRecipientKeys || []), selectionKey])]
+        : selection.excludedRecipientKeys || [],
     };
     setSelection(nextSelection);
     resolveRecipients(nextSelection, templateId);
@@ -297,7 +315,7 @@ export default function WhatsappCampaignComposer({
 
   const selectedTemplate = templates.find((template) => template.id === templateId);
   const needsOfferDetails = selectedTemplate?.templateSnapshot?.variableOrder?.includes("offer_details");
-  const previewRecipient = recipients.find((item) => item.customerId === previewCustomerId) || recipients[0];
+  const previewRecipient = recipients.find((item) => recipientIdentity(item) === previewCustomerId) || recipients[0];
   const editable = campaignStatus === "DRAFT";
 
   return (
@@ -366,7 +384,7 @@ export default function WhatsappCampaignComposer({
             ) : null}
 
             <section className="wa-campaign-summary">
-              <strong>{selection?.segment?.replaceAll("_", " ") || "Customer"} segment</strong>
+              <strong>{selection?.segment === "directory" ? "My Customers" : selection?.segment?.replaceAll("_", " ") || "Customer"} segment</strong>
               <div><span>Selected <b>{counts.selected || 0}</b></span><span>Eligible <b>{counts.eligible || 0}</b></span><span>Ineligible <b>{counts.ineligible || 0}</b></span><span>Excluded <b>{counts.excluded || 0}</b></span></div>
             </section>
 
@@ -374,15 +392,15 @@ export default function WhatsappCampaignComposer({
               <div className="wa-campaign-recipients">
                 <h3>Final recipients</h3>
                 {recipients.map((recipient) => (
-                  <div className={`wa-campaign-recipient ${recipient.eligible ? "eligible" : "ineligible"}`} key={recipient.customerId}>
-                    <button type="button" onClick={() => setPreviewCustomerId(recipient.customerId)}>
+                  <div className={`wa-campaign-recipient ${recipient.eligible ? "eligible" : "ineligible"}`} key={recipient.recipientKey || recipient.customerId}>
+                    <button type="button" onClick={() => setPreviewCustomerId(recipientIdentity(recipient))}>
                       <strong>{recipient.displayName || recipient.normalizedPhone || "Customer"}</strong>
                       <small>{recipient.normalizedPhone ? `+${recipient.normalizedPhone}` : "Invalid phone"}</small>
                       {!recipient.eligible ? <em>{recipient.exclusionReasons.map(reasonLabel).join(", ")}</em> : <em>Eligible</em>}
                     </button>
                     {editable ? (
                       <div className="wa-campaign-recipient-actions">
-                        {recipient.exclusionReasons?.includes("MARKETING_CONSENT_REQUIRED") ? (
+                        {recipient.customerId && recipient.exclusionReasons?.includes("MARKETING_CONSENT_REQUIRED") ? (
                           <button
                             type="button"
                             onClick={() => recordMarketingPermission(recipient)}
@@ -391,7 +409,7 @@ export default function WhatsappCampaignComposer({
                             {recordingPermissionCustomerId === recipient.customerId ? "Recording..." : "Record permission"}
                           </button>
                         ) : null}
-                        <button type="button" aria-label={`Remove ${recipient.displayName || "customer"}`} onClick={() => removeRecipient(recipient.customerId)}>Remove</button>
+                        <button type="button" aria-label={`Remove ${recipient.displayName || "customer"}`} onClick={() => removeRecipient(recipient)}>Remove</button>
                       </div>
                     ) : null}
                   </div>

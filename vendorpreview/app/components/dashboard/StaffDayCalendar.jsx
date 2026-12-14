@@ -130,8 +130,9 @@ export default function StaffDayCalendar({
     try { event.currentTarget.showPicker(); } catch { /* Native click remains available on Safari. */ }
   }
 
-  function selectEmptySlot(event, staffResourceId) {
+  function selectEmptySlot(event, staffResourceId, assignable) {
     if (event.target.closest(".staff-day-appointment")) return;
+    if (!assignable) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const minute = roundToQuarterHour(bounds.startMinutes + (event.clientY - rect.top) / PIXELS_PER_MINUTE);
     if (isToday && minute <= nowParts.minutes) return;
@@ -140,7 +141,8 @@ export default function StaffDayCalendar({
     onBookSlot?.({ date, time: `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, staffResourceId, outsideHours });
   }
 
-  function selectKeyboardSlot(staffResourceId) {
+  function selectKeyboardSlot(staffResourceId, assignable) {
+    if (!assignable) return;
     const earliest = isToday ? roundToQuarterHour(nowParts.minutes + 15) : bounds.startMinutes;
     const minute = Math.max(bounds.startMinutes, earliest);
     if (date < (nowParts?.date || date) || minute >= bounds.endMinutes) return;
@@ -168,7 +170,7 @@ export default function StaffDayCalendar({
           <span>Staff:</span>
           <select value={resolvedStaffFilter} onChange={(event) => setStaffFilter(event.target.value)}>
             <option value="all">All Staff</option>
-            {columns.map((column) => <option key={column.id || "unassigned"} value={column.id}>{column.name}{column.active ? "" : " (inactive)"}</option>)}
+            {columns.map((column) => <option key={column.id || "unassigned"} value={column.id}>{column.name}{column.active ? "" : " (unavailable)"}</option>)}
           </select>
         </label>
         <label className="staff-day-cancelled-toggle">
@@ -203,7 +205,7 @@ export default function StaffDayCalendar({
             <div className="staff-day-corner">IST</div>
             {visibleColumns.map((column) => (
               <div className="staff-day-column-header" key={`header-${column.id || "unassigned"}`}>
-                <strong>{column.name}</strong>{!column.active && <small>Inactive</small>}
+                <strong>{column.name}</strong>{!column.active && <small>Unavailable</small>}
               </div>
             ))}
             <div className="staff-day-time-axis" style={{ height: `${timelineHeight}px` }}>
@@ -226,15 +228,17 @@ export default function StaffDayCalendar({
                   className="staff-day-column"
                   key={column.id || "unassigned"}
                   style={{ height: `${timelineHeight}px` }}
-                  onClick={(event) => selectEmptySlot(event, column.id)}
+                  onClick={(event) => selectEmptySlot(event, column.id, column.active)}
                 >
-                  <button
-                    type="button"
-                    className="staff-day-keyboard-slot"
-                    onClick={(event) => { event.stopPropagation(); selectKeyboardSlot(column.id); }}
-                  >
-                    Book next available time for {column.name}
-                  </button>
+                  {column.active && (
+                    <button
+                      type="button"
+                      className="staff-day-keyboard-slot"
+                      onClick={(event) => { event.stopPropagation(); selectKeyboardSlot(column.id, column.active); }}
+                    >
+                      Book next available time for {column.name}
+                    </button>
+                  )}
                   {bounds.isClosed ? <div className="staff-day-closed-shade" /> : (
                     <>
                       {bounds.businessStart > bounds.startMinutes && <div className="staff-day-off-hours" style={{ top: 0, height: `${(bounds.businessStart - bounds.startMinutes) * PIXELS_PER_MINUTE}px` }} />}

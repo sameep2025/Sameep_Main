@@ -80,6 +80,12 @@ const sampleBills = [
     pointsEarned: 1200,
     pointsRedeemed: 300,
     paymentMode: "CASH",
+    billedBy: {
+      actorType: "ADMIN",
+      actorId: "690000000000000000000002",
+      actorName: "admin@ynot.co.in",
+      authMethod: "ADMIN_IMPERSONATION",
+    },
     createdAt: "2026-09-18T05:13:44.771Z",
     whatsappStatus: "insufficient_balance",
   }),
@@ -307,6 +313,8 @@ test(
     assert.equal(bills[0].redeemed, 300);
     assert.equal(bills[0].paymentMode, "CASH");
     assert.equal(bills[0].paymentModeLabel, "Cash");
+    assert.equal(bills[0].billedBy.actorType, "ADMIN");
+    assert.equal(bills[0].billedBy.actorName, "admin@ynot.co.in");
     assert.equal(bills[0].items[0].resourceName, "Riya");
     assert.equal(typeof bills[0].phone, "string");
   })
@@ -747,6 +755,7 @@ test(
     assert.equal(res.statusCode, 200);
     assert.equal(state.queries[0].status, "COMPLETED");
     assert.equal(res.payload.data.length, 1);
+    assert.equal(res.payload.data[0].billedBy.actorType, "ADMIN");
     assert.equal(String(res.payload.data[0].billId), COMPLETED_BILL_ID);
     assert.equal(res.payload.data[0].billValue, 1000);
     assert.equal(res.payload.data[0].netBillValue, 800);
@@ -1665,6 +1674,43 @@ test("billing completion defaults missing paymentMode to ONLINE and stores it", 
     assert.equal(state.transactionPayload.discountAmount, 200);
     assert.equal(state.transactionPayload.finalPaidAmount, 800);
     assert.equal(state.transactionPayload.status, "COMPLETED");
+  });
+});
+
+test("billing completion atomically stores the authenticated operator independently of performers", async () => {
+  const performerId = new mongoose.Types.ObjectId("690000000000000000000021");
+  const billing = buildCompletionBilling({
+    cartItems: [{
+      name: "Haircut",
+      resourceId: performerId,
+      resourceName: "Service Performer",
+    }],
+  });
+  const authenticatedOperator = {
+    actorType: "OWNER",
+    actorId: CUSTOMER_ID,
+    actorName: "Owner",
+    designation: "",
+    authMethod: "OTP",
+  };
+
+  await withMockedCompletionFlow(billing, async (state) => {
+    const res = buildCompletionResponse();
+    await billingController.completeBillingSession(
+      {
+        body: {
+          billingId: COMPLETED_BILL_ID,
+          billedBy: { actorType: "ADMIN", actorId: "forged" },
+        },
+        billingOperator: authenticatedOperator,
+      },
+      res
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(state.closeUpdate.billedBy, authenticatedOperator);
+    assert.equal(String(state.closeUpdate.cartItems[0].resourceId), String(performerId));
+    assert.notEqual(state.closeUpdate.billedBy.actorId, String(performerId));
   });
 });
 

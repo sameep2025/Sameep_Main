@@ -118,7 +118,7 @@ test("Dashboard V2 desktop sidebar isolates fixed controls from its scrollable n
   assert.match(css, /admin-v2-sidebar-host\.collapsed \.admin-v2-sidebar-control-section[\s\S]*?padding-top: 10px/);
   assert.match(css, /admin-v2-nav-group button \{[\s\S]*?min-height: 44px/);
   assert.match(css, /admin-v2-nav-icon \{[^\n]*flex: 0 0 24px/);
-  assert.match(sidebar, /title=\{desktopCollapsed \? item\.label : undefined\}/);
+  assert.match(sidebar, /title=\{desktopCollapsed \? `\$\{item\.label\}\$\{item\.locked \? " \(access restricted\)" : ""\}` : undefined\}/);
 
   assert.match(exploreCss, /\.new-dashboard-overlay \{[\s\S]*?background: #080808[\s\S]*?isolation: isolate/);
   assert.doesNotMatch(exploreCss, /\.new-dashboard-overlay \{[\s\S]*?background: rgba\(8, 8, 8, 0\.96\)/);

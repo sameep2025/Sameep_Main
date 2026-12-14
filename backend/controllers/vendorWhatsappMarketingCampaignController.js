@@ -34,12 +34,15 @@ function serializeCampaign(campaign) {
       mode: source.selection?.mode,
       selectedCustomerIds: (source.selection?.selectedCustomerIds || []).map(String),
       excludedCustomerIds: (source.selection?.excludedCustomerIds || []).map(String),
+      selectedRecipientKeys: source.selection?.selectedRecipientKeys || [],
+      excludedRecipientKeys: source.selection?.excludedRecipientKeys || [],
     },
     templateId: source.templateId ? String(source.templateId) : "",
     templateSnapshot: source.templateId ? source.templateSnapshot : null,
     offerDetails: source.offerDetails || "",
     recipients: (source.recipients || []).map((recipient) => ({
       customerId: String(recipient.customerId),
+      recipientKey: recipient.recipientKey || `customer:${recipient.customerId}`,
       normalizedPhone: recipient.normalizedPhone || "",
       displayName: recipient.displayName || "",
       consentStatus: recipient.consentStatus || "UNKNOWN",
@@ -163,6 +166,7 @@ async function buildCampaignDraftPayload(vendorId, body) {
     selection: body?.selection,
     template,
     offerDetails: body?.offerDetails,
+    materializeIdentities: true,
   });
   if (!recipientResult.recipients.length) {
     throw new WhatsappMarketingCampaignError(
@@ -183,6 +187,8 @@ async function buildCampaignDraftPayload(vendorId, body) {
       mode: recipientResult.selection.mode,
       selectedCustomerIds: recipientResult.selection.selectedCustomerIds,
       excludedCustomerIds: recipientResult.selection.excludedCustomerIds,
+      selectedRecipientKeys: recipientResult.selection.selectedRecipientKeys,
+      excludedRecipientKeys: recipientResult.selection.excludedRecipientKeys,
     },
     templateId: template?._id || null,
     templateSnapshot: template ? buildCampaignTemplateSnapshot(template) : null,

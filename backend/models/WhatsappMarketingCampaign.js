@@ -13,6 +13,7 @@ const mediaSnapshotSchema = new mongoose.Schema(
 const campaignRecipientSchema = new mongoose.Schema(
   {
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", required: true },
+    recipientKey: { type: String, default: "", trim: true, maxlength: 80 },
     normalizedPhone: { type: String, required: true, trim: true },
     displayName: { type: String, default: "", trim: true, maxlength: 100 },
     consentStatus: {
@@ -58,12 +59,16 @@ const whatsappMarketingCampaignSchema = new mongoose.Schema(
     sourceSegment: {
       segment: {
         type: String,
-        enum: ["top_spenders", "repeat", "inactive", "threshold"],
+        enum: ["top_spenders", "repeat", "inactive", "threshold", "directory"],
         required: true,
       },
       filters: {
         inactiveDays: { type: Number, default: null },
         spendingThreshold: { type: Number, default: null },
+        search: { type: String, trim: true, maxlength: 100, default: "" },
+        directoryView: { type: String, enum: ["", "occasions"], default: "" },
+        occasionType: { type: String, enum: ["ALL", "BIRTHDAY", "ANNIVERSARY"], default: "ALL" },
+        upcomingDays: { type: Number, enum: [1, 7, 15, 30], default: 7 },
       },
     },
     selection: {
@@ -76,6 +81,8 @@ const whatsappMarketingCampaignSchema = new mongoose.Schema(
         type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Customer" }],
         default: [],
       },
+      selectedRecipientKeys: { type: [String], default: [] },
+      excludedRecipientKeys: { type: [String], default: [] },
     },
     templateId: {
       type: mongoose.Schema.Types.ObjectId,

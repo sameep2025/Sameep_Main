@@ -2,6 +2,36 @@ const mongoose = require("mongoose");
 const GstInvoiceSnapshotSchema = require("./gstInvoiceSnapshotSchema");
 const PrepaidSettlementSnapshotSchema = require("./prepaidSettlementSnapshotSchema");
 
+function isBillingOperatorImmutable() {
+  if (!(this instanceof mongoose.Query)) return true;
+
+  const filter = this.getFilter();
+  const update = this.getUpdate();
+  return !(
+    filter?.status === "ACTIVE" &&
+    update?.$set?.status === "COMPLETED"
+  );
+}
+
+const BillingOperatorSnapshotSchema = new mongoose.Schema(
+  {
+    actorType: {
+      type: String,
+      enum: ["OWNER", "ADMIN", "STAFF"],
+      required: true,
+    },
+    actorId: { type: String, trim: true, required: true },
+    actorName: { type: String, trim: true, maxlength: 160, required: true },
+    designation: { type: String, trim: true, maxlength: 100, default: "" },
+    authMethod: {
+      type: String,
+      enum: ["OTP", "PASSCODE", "ADMIN_IMPERSONATION", "STAFF_PASSCODE"],
+      required: true,
+    },
+  },
+  { _id: false }
+);
+
 const StylistAllocationSchema = new mongoose.Schema(
   {
     resourceId: {
@@ -425,6 +455,12 @@ const BillingSessionSchema = new mongoose.Schema(
       default: null,
     },
 
+    billedBy: {
+      type: BillingOperatorSnapshotSchema,
+      default: undefined,
+      immutable: isBillingOperatorImmutable,
+    },
+
     cancelledAt: {
       type: Date,
       default: null,
@@ -550,5 +586,15 @@ BillingSessionSchema.index(
     name: "gst_report_vendor_mode_date_status",
   }
 );
+
+function rejectBillingSessionReplacement(next) {
+  const error = new Error("Billing sessions cannot be replaced");
+  error.code = "billing_session_replacement_forbidden";
+  next(error);
+}
+
+["replaceOne", "findOneAndReplace"].forEach((operation) => {
+  BillingSessionSchema.pre(operation, rejectBillingSessionReplacement);
+});
 
 module.exports = mongoose.model("BillingSession", BillingSessionSchema);

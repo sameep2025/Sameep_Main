@@ -362,11 +362,19 @@ async function resolveOptionalStaff(vendorId, resourceId) {
   if (!mongoose.Types.ObjectId.isValid(resourceId)) {
     throw new AppointmentValidationError('Staff selection is invalid', 'invalid_appointment_staff');
   }
-  const resource = await VendorResource.findOne({ _id: resourceId, vendorId, status: 'Active' })
+  const resource = await VendorResource.findOne({
+    _id: resourceId,
+    vendorId,
+    status: 'Active',
+    showInBillingStylistSelection: { $ne: false },
+  })
     .select('_id name')
     .lean();
   if (!resource) {
-    throw new AppointmentValidationError('Staff member does not belong to this vendor', 'invalid_appointment_staff');
+    throw new AppointmentValidationError(
+      'Staff member is unavailable for appointment assignment',
+      'invalid_appointment_staff'
+    );
   }
   return { staffResourceId: resource._id, staffNameSnapshot: cleanText(resource.name, 120) };
 }

@@ -9,6 +9,7 @@ import {
   getCartStylistAllocationError,
   getStylistAllocationTotalPercent,
   getStylistSelectionSummary,
+  isBillingStylistSelectable,
   serializeStylistAllocations,
   toggleStylistAllocation,
   updateStylistAllocationPercent,
@@ -100,4 +101,12 @@ test("Quick Billing renders a compact multi-select and serializes allocations", 
   assert.match(exploreSource, /!stylistAllocationError/);
   assert.equal((exploreSource.match(/<MultiStylistSelector/g) || []).length, 4);
   assert.equal((exploreSource.match(/resourceLabel="Sold By \(Staff\)"/g) || []).length, 2);
+});
+
+test("Quick Billing staff eligibility defaults legacy records to visible and excludes opt-out or inactive staff", () => {
+  assert.equal(isBillingStylistSelectable({ status: "Active" }), true);
+  assert.equal(isBillingStylistSelectable({ status: "Active", showInBillingStylistSelection: true }), true);
+  assert.equal(isBillingStylistSelectable({ status: "Active", showInBillingStylistSelection: false }), false);
+  assert.equal(isBillingStylistSelectable({ status: "Inactive", showInBillingStylistSelection: true }), false);
+  assert.equal((exploreSource.match(/resources\.filter\(isBillingStylistSelectable\)/g) || []).length, 4);
 });

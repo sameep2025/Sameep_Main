@@ -2,8 +2,11 @@ const express = require("express");
 const router = express.Router();
 const {
   getVendorCustomer,
+  getVendorCustomerDirectory,
+  getVendorCustomerOccasions,
   getVendorCustomerProfile,
   resolveVendorCustomer,
+  updateVendorCustomerDirectoryProfile,
   updateVendorCustomerName,
 } = require("../controllers/vendorCustomerController");
 const { requireVendorAccessFromExistingAuth } = require("../utils/vendorWriteAuth");
@@ -31,6 +34,21 @@ router.patch(
   "/customer/profile",
   requireVendorAccessFromExistingAuth(resolveVendorBodyOrQueryId),
   updateVendorCustomerName
+);
+router.get(
+  "/customer-directory",
+  requireVendorAccessFromExistingAuth(resolveVendorQueryId),
+  getVendorCustomerDirectory
+);
+router.get(
+  "/customer-occasions",
+  requireVendorAccessFromExistingAuth(resolveVendorQueryId),
+  getVendorCustomerOccasions
+);
+router.patch(
+  "/customer-directory",
+  requireVendorAccessFromExistingAuth(resolveVendorBodyOrQueryId),
+  updateVendorCustomerDirectoryProfile
 );
 
 module.exports = router;
