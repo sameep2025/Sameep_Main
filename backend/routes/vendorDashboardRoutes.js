@@ -12,6 +12,7 @@ router.get("/top-services", requireDashboardAccess, dashboard.getTopServices);
 router.get("/daily-trend", requireDashboardAccess, dashboard.getDailyTrend);
 router.get("/bills-summary", requireDashboardAccess, dashboard.getBillsSummary);
 router.get("/bills", requireDashboardAccess, dashboard.getBillsDrilldown);
+router.get("/cancelled-bills", requireDashboardAccess, dashboard.getCancelledBills);
 router.get("/stylist-performance", requireDashboardAccess, dashboard.getStylistPerformance);
 router.get("/profit-loss", requireDashboardAccess, profitLoss.getProfitLoss);
 

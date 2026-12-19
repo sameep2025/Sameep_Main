@@ -255,11 +255,72 @@ async function deductWhatsAppForEnquiry({
   }
 }
 
+async function deductWhatsAppForAppointmentConfirmation({
+  vendorId,
+  enquiryId,
+  operationId,
+  dependencies = {},
+}) {
+  const WalletModel = dependencies.WalletModel || VendorWallet;
+  const LedgerModel = dependencies.LedgerModel || VendorWalletLedger;
+  const EnquiryModel = dependencies.EnquiryModel || Enquiry;
+  const startSession = dependencies.startSession || (() => mongoose.startSession());
+  const session = await startSession();
+  let balanceAfter = null;
+  let alreadyDeducted = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const appointment = await EnquiryModel.findOne({
+        _id: enquiryId,
+        vendorId: String(vendorId),
+        "meta.appointmentConfirmationWhatsappOperationId": operationId,
+        "meta.appointmentConfirmationWhatsappDeliveryStatus": {
+          $in: ["ACCEPTED", "SENT", "DELIVERED", "READ"],
+        },
+      }).session(session);
+      if (!appointment) throw new Error("Accepted appointment confirmation notification not found");
+      if (appointment.meta?.appointmentConfirmationWhatsappWalletDeductedAt) {
+        alreadyDeducted = true;
+        return;
+      }
+
+      const wallet = await WalletModel.findOneAndUpdate(
+        { vendorId, whatsappBalance: { $gt: 0 } },
+        { $inc: { whatsappBalance: -1 } },
+        { new: true, session }
+      );
+      if (!wallet) throw new Error("Insufficient WhatsApp balance");
+      balanceAfter = wallet.whatsappBalance;
+
+      await LedgerModel.create([{
+        vendorId,
+        type: "ENQUIRY_MESSAGE",
+        channel: "WHATSAPP",
+        quantity: -1,
+        reference: operationId,
+        balanceAfter,
+      }], { session });
+
+      appointment.meta = appointment.meta || {};
+      appointment.meta.appointmentConfirmationWhatsappWalletDeductedAt = new Date();
+      appointment.meta.appointmentConfirmationWhatsappWalletReference = operationId;
+      appointment.meta.appointmentConfirmationWhatsappWalletError = "";
+      appointment.markModified("meta");
+      await appointment.save({ session });
+    });
+    return { alreadyDeducted, balanceAfter };
+  } finally {
+    await session.endSession();
+  }
+}
+
 module.exports = {
   hasAvailableOTPBalance,
   hasAvailableWhatsAppBalance,
   deductWhatsApp,
   deductWhatsAppForBillingDelivery,
+  deductWhatsAppForAppointmentConfirmation,
   deductWhatsAppForEnquiry,
   deductOTP,
 };

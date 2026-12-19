@@ -22,6 +22,26 @@
   margin-bottom: 20px;
 }
 
+.today-revenue-page .revenue-context-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.today-revenue-page .revenue-snapshot-trigger {
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid rgba(230, 195, 122, .42);
+  border-radius: 999px;
+  background: rgba(230, 195, 122, .1);
+  color: #f5d97a;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 .today-revenue-back-btn {
   padding: 8px 12px;
   border-radius: 10px;

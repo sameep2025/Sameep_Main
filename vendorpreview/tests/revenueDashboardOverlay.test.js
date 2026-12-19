@@ -44,7 +44,7 @@ test("mobile Revenue navigation uses a compact two-column grid", () => {
     css,
     /@media \(max-width: 768px\)[\s\S]*?\.new-dashboard-grid\.revenue-dashboard-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/
   );
-  assert.match(css, /\.new-dashboard-card\.revenue-dashboard-card\s*\{[\s\S]*?min-height:\s*100px/);
+  assert.match(css, /\.new-dashboard-card\.revenue-dashboard-card\s*\{[\s\S]*?min-height:\s*70px/);
   assert.match(css, /\.new-dashboard-card\.revenue-dashboard-card\s*\{[\s\S]*?min-width:\s*0/);
   assert.match(
     css,
@@ -52,20 +52,21 @@ test("mobile Revenue navigation uses a compact two-column grid", () => {
   );
 });
 
-test("mobile Revenue cards use concise copy and preserve existing tab navigation", () => {
-  for (const [key, title, description] of [
-    ["today", "Today", "Daily sales"],
-    ["month", "This Month", "Monthly sales"],
-    ["year", "Last 12 Months", "Revenue trends"],
-    ["customer", "Customers", "Billing history"],
+test("Revenue cards use concise icon labels and preserve existing tab navigation", () => {
+  for (const [key, title, icon] of [
+    ["today", "Today", "LuIndianRupee"],
+    ["month", "This Month", "LuCalendarDays"],
+    ["year", "Last 12 Months", "LuTrendingUp"],
+    ["customer", "Customers", "LuUserRound"],
   ]) {
     assert.match(
       explore,
       new RegExp(
-        `mobileTitle: "${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]*?mobileDescription: "${description}"[\\s\\S]*?key: "${key}"`
+        `mobileTitle: "${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]*?icon: ${icon}[\\s\\S]*?key: "${key}"`
       )
     );
   }
+  assert.doesNotMatch(explore, /mobileDescription:/);
 
   assert.match(explore, /setActiveRevenueTab\(card\.key\)/);
   assert.match(explore, /activeRevenueTab === "customer"[\s\S]*?<CustomerSearch/);

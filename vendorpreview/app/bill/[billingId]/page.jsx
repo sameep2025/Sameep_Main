@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "../../../config";
 import GstInvoiceDetails from "../../components/billing/GstInvoiceDetails";
+import BillSettlementDetails from "../../components/billing/BillSettlementDetails";
 
 function formatCurrency(value) {
   const amount = Number(value || 0);
@@ -111,6 +112,9 @@ function BillView({ data, error }) {
           </div>
         ) : (
           <>
+            {isCancelled ? (
+              <div style={styles.cancelledBanner}>Cancelled bill</div>
+            ) : null}
             <div style={styles.summaryGrid}>
               <div style={styles.summaryItem}>
                 <span style={styles.summaryLabel}>Subtotal</span>
@@ -206,6 +210,8 @@ function BillView({ data, error }) {
                 <strong style={styles.summaryValue}>{Number(totals.pointsRedeemed || 0)}</strong>
               </div>
             </div>
+
+            <BillSettlementDetails settlement={data?.settlement} />
 
             <div style={styles.detailsGrid}>
               <section style={styles.detailCard}>
@@ -409,6 +415,16 @@ const styles = {
   errorText: {
     margin: 0,
     color: "#6d352e",
+  },
+  cancelledBanner: {
+    marginBottom: "18px",
+    padding: "12px 16px",
+    border: "1px solid rgba(156, 47, 31, 0.24)",
+    borderRadius: "14px",
+    background: "#f8e2de",
+    color: "#842d20",
+    fontWeight: 800,
+    textAlign: "center",
   },
   summaryGrid: {
     display: "grid",

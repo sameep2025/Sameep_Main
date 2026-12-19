@@ -27,7 +27,7 @@ test("Quick Billing keeps Online as default and includes Card in split inputs", 
   const explore = read("app/_Explore/Explore.jsx");
   assert.match(explore, /useState\("ONLINE"\)/);
   assert.match(explore, /paymentMode: "CARD"/);
-  assert.match(explore, /cardAmountPaise: paymentFinalPayablePaise/);
+  assert.match(explore, /cardAmountPaise: paymentAllocationTargetPaise/);
   assert.match(explore, /paymentMode: "SPLIT"/);
   assert.match(explore, /cardAmountPaise: card\.paise/);
   assert.match(explore, /positiveMethodCount < 2/);

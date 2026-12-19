@@ -281,7 +281,7 @@ test("Quick Billing capability-gates wallet lookup and preserves ordinary paymen
   assert.match(source, /prepaidWallet\?\.walletType !== "PREPAID_VALUE"/);
   assert.match(source, /selectedPaymentMode === "PREPAID_VALUE" \? redeemPoints : 0/);
   assert.match(source, /loyaltyRedemptionAmount:\s*redeemPoints/);
-  assert.match(source, /selectedPaymentMode === "STANDARD" \? <div className="quick-billing-standard-methods"/);
+  assert.match(source, /selectedPaymentMode === "STANDARD" && paymentAllocationTargetPaise > 0 \? <div className="quick-billing-standard-methods"/);
   assert.match(source, /Use regular payment instead/);
   assert.match(source, /cashAmountInputRef\.current = "0\.00"/);
   assert.match(source, /prepaidWallets\.map\(\(wallet\) =>/);
@@ -375,7 +375,7 @@ test("completed prepaid transaction snapshots produce customer-safe receipt pres
   assert.equal("remainingAmountPaiseAfterRedemption" in historicalPresentation, false);
 });
 
-test("bill detail, public bill, and print surfaces distinguish prepaid settlement from net collection", () => {
+test("bill detail, public bill, and print surfaces distinguish prepaid settlement from amount received", () => {
   assert.match(receiptSource, /receiptSnapshot\.status === "CANCELLED" \? "Restored" : "Redeemed"/);
   assert.match(receiptSource, /Prepaid Wallet \$\{prepaidAction\}/);
   assert.match(receiptSource, /Prepaid Package \$\{prepaidAction\}/);
@@ -384,7 +384,7 @@ test("bill detail, public bill, and print surfaces distinguish prepaid settlemen
   assert.match(receiptSource, /Remaining Package Sessions/);
   assert.match(customerSearchSource, /Prepaid Restored/);
   assert.match(customerSearchSource, /Prepaid Redeemed/);
-  assert.match(customerSearchSource, /Net Collected/);
+  assert.match(customerSearchSource, /Amount Received/);
   assert.match(publicBillSource, /prepaidSettlement/);
   assert.match(publicBillSource, /Balance Due/);
   assert.match(publicBillSource, /remainingAmountPaiseAfterRedemption/);

@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const router = express.Router();
 
 const billingController = require("../controllers/billingController");
+const billingSettlementController = require("../controllers/billingSettlementController");
 const membershipBillingPreviewController = require("../controllers/membershipBillingPreviewController");
 const BillingSession = require("../models/BillingSession");
 const {
@@ -58,6 +59,22 @@ router.get(
   "/walk-in/recent",
   requireVendorAccessFromExistingAuth(resolveVendorQueryId),
   billingController.getRecentPhoneLessWalkInBills
+);
+router.get(
+  "/outstanding",
+  requireVendorAccessFromExistingAuth(resolveVendorQueryId),
+  billingSettlementController.listOutstandingBills
+);
+router.get(
+  "/:billingSessionId/settlement",
+  requireVendorAccessFromExistingAuth(resolveBillVendorId),
+  billingSettlementController.getBillSettlement
+);
+router.post(
+  "/:billingSessionId/payments",
+  requireVendorAccessFromExistingAuth(resolveBillVendorId),
+  attachBillingOperator,
+  billingSettlementController.collectBillPayment
 );
 router.get(
   "/:billingSessionId/vendor-detail",

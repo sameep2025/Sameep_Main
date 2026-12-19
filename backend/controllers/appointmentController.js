@@ -20,6 +20,9 @@ const {
   parseCalendarDate,
   validateSchedule,
 } = require('../services/appointmentSchedulingPolicy');
+const {
+  scheduleAppointmentConfirmation,
+} = require('../services/appointmentWhatsappConfirmationService');
 
 function sendError(res, error) {
   if (error instanceof AppointmentValidationError) {
@@ -240,6 +243,7 @@ exports.createManualAppointment = async (req, res) => {
     try {
       // A vendor-created calendar entry must not trigger the public-enquiry alert.
       const appointment = await Enquiry.create(payload);
+      if (appointment?._id) scheduleAppointmentConfirmation(appointment._id);
       return res.status(201).json(appointment);
     } catch (error) {
       if (error?.code === 11000) {
@@ -323,6 +327,9 @@ exports.updateAppointmentStatus = async (req, res) => {
     ).lean();
     if (!updated) {
       throw new AppointmentValidationError('Appointment changed; refresh and try again', 'appointment_version_conflict', 409);
+    }
+    if (fromStatus === 'REQUESTED' && nextStatus === 'CONFIRMED') {
+      scheduleAppointmentConfirmation(updated._id);
     }
     return res.json(updated);
   } catch (error) {

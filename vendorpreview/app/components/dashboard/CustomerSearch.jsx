@@ -5,6 +5,7 @@ import "./RevenuePanels.css";
 import { printReceiptSnapshot } from "../../utils/receiptPrint";
 import { buildReceiptSnapshotFromBillDetail } from "./billReceiptSnapshot.mjs";
 import { formatBillingOperator } from "./billingOperatorPresentation.mjs";
+import BillSettlementDetails from "../billing/BillSettlementDetails";
 
 const CUSTOMER_SEARCH_API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL
@@ -853,6 +854,18 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
                       {isCancelled ? (
                         <div className="revenue-panel-status-badge cancelled">CANCELLED</div>
                       ) : null}
+                      {bill.settlement ? (
+                        <div className="revenue-panel-list-sub">
+                          {bill.settlement.paymentStatus === "PARTIALLY_PAID"
+                            ? "Partially Paid"
+                            : bill.settlement.paymentStatus === "UNPAID"
+                              ? "Unpaid"
+                              : "Cancelled"}
+                          {bill.settlement.paymentStatus !== "CANCELLED"
+                            ? ` • Outstanding ${formatPaise(bill.settlement.outstandingPaise)}`
+                            : ""}
+                        </div>
+                      ) : null}
                       <div className="revenue-panel-list-sub">
                         {billItems
                           .map((item) => item.name)
@@ -1060,6 +1073,18 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
                             CANCELLED
                           </div>
                         ) : null}
+                        {bill.settlement ? (
+                          <div className="revenue-panel-list-sub">
+                            {bill.settlement.paymentStatus === "PARTIALLY_PAID"
+                              ? "Partially Paid"
+                              : bill.settlement.paymentStatus === "UNPAID"
+                                ? "Unpaid"
+                                : "Cancelled"}
+                            {bill.settlement.paymentStatus !== "CANCELLED"
+                              ? ` • Outstanding ${formatPaise(bill.settlement.outstandingPaise)}`
+                              : ""}
+                          </div>
+                        ) : null}
                         <div className="revenue-panel-list-sub">
                           {billItems
                             .map((item) => item.name)
@@ -1231,6 +1256,12 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
               </div>
             ) : null}
 
+            <BillSettlementDetails
+              settlement={billDetail.settlement}
+              showCollector
+              variant="internal"
+            />
+
             <div className="revenue-panel-items-list revenue-panel-modal-items">
               {(billDetail.items || []).map((item, index) => (
                 <div key={`${billDetail.billId}-detail-${item.itemId || index}`} className="revenue-panel-item-row">
@@ -1362,7 +1393,7 @@ export default function CustomerSearch({ vendorId, initialCustomer = null }) {
                 </>
               ) : null}
               <div className="revenue-panel-bill-total-net">
-                <span>Net Collected</span>
+                <span>Amount Received</span>
                 <strong>{currencyFmt.format(Number(billDetail.totals?.netCollected || 0))}</strong>
               </div>
             </div>

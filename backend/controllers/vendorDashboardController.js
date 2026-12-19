@@ -4,8 +4,15 @@ const CustomerMembership = require("../models/CustomerMembership");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
 const Transaction = require("../models/Transaction");
 const VendorCustomerProfile = require("../models/VendorCustomerProfile");
+const VendorResource = require("../models/VendorResource");
+const AdminUser = require("../models/AdminUser");
 const { calculateMembershipBillingPreview } = require("../utils/membershipBillingCalculator");
 const { getStoredPaymentAllocation } = require("../services/paymentAllocationService");
+const { getSettlementSummary } = require("../services/billingSettlementService");
+const {
+  getPaymentCollections,
+  getTotalOutstanding,
+} = require("../services/paymentCollectionReportingService");
 const {
   buildInternalBillingOperator,
 } = require("../services/billingOperatorAttributionService");
@@ -118,9 +125,37 @@ function decodeBillCursor(value) {
   }
 }
 
+function encodeCancelledBillCursor(bill) {
+  return Buffer.from(JSON.stringify({
+    cancelledAt: new Date(bill.cancelledAt).toISOString(),
+    id: String(bill._id),
+  })).toString("base64url");
+}
+
+function decodeCancelledBillCursor(value) {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(String(value), "base64url").toString("utf8"));
+    const cancelledAt = parseReportingDate(parsed.cancelledAt, "cursor.cancelledAt");
+    if (!cancelledAt || !mongoose.Types.ObjectId.isValid(parsed.id)) throw new Error("invalid cursor");
+    return { cancelledAt, id: new mongoose.Types.ObjectId(parsed.id) };
+  } catch (error) {
+    const cursorError = new Error("Invalid cancelled bill pagination cursor");
+    cursorError.statusCode = 400;
+    throw cursorError;
+  }
+}
+
 function toSafeNumber(value, fallback = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
+}
+
+function withActualPaymentCollections(prepaidReporting = {}, collections = {}) {
+  return {
+    ...prepaidReporting,
+    freshCollections: toSafeNumber(collections.paymentCollections),
+  };
 }
 
 function hasStoredNumber(value) {
@@ -213,6 +248,30 @@ function buildCustomerDisplayForBill(bill, customerMap = new Map(), profileNameM
     customerName,
     customerLabel: customerName ? `${customerName} (${phone})` : phone,
   };
+}
+
+async function getCancellationActorLabelMap(vendorId, bills = []) {
+  const actorIds = Array.from(new Set(
+    bills.map((bill) => String(bill?.cancelledBy || "")).filter(Boolean)
+  ));
+  if (!actorIds.length) return new Map();
+
+  const [resources, admins, customers] = await Promise.all([
+    VendorResource.find({ vendorId, _id: { $in: actorIds } }).select("name role").lean(),
+    AdminUser.find({ _id: { $in: actorIds } }).select("email").lean(),
+    Customer.find({ _id: { $in: actorIds } }).select("displayName").lean(),
+  ]);
+  const labels = new Map();
+  resources.forEach((resource) => labels.set(
+    String(resource._id),
+    [resource.name, resource.role].filter(Boolean).join(" · ") || "Staff"
+  ));
+  admins.forEach((admin) => labels.set(String(admin._id), admin.email || "YNOT Admin"));
+  customers.forEach((customer) => labels.set(
+    String(customer._id),
+    customer.displayName || "Owner"
+  ));
+  return labels;
 }
 
 function buildBillFinancials(bill = {}, transaction = null) {
@@ -715,6 +774,7 @@ function withTransactionLookupStages() {
 function buildFinancialSummary(row = {}) {
   return {
     billValue: row.billValue || row.netBillValue || row.revenue || 0,
+    salesRevenue: row.netBillValue || row.revenue || 0,
     netBillValue: row.netBillValue || row.revenue || 0,
     discountsGiven: row.discountsGiven || 0,
     rewardsRedeemed: row.rewardsRedeemed || 0,
@@ -781,7 +841,14 @@ exports.getDashboardSummary = async (req, res) => {
     const monthAvgBill = monthOrders > 0 ? Math.round(monthRevenue / monthOrders) : 0;
     const monthFinancials = buildFinancialSummary(monthRow);
 
-    const [loyaltyAgg, todayPrepaidReporting, monthPrepaidReporting] = await Promise.all([
+    const [
+      loyaltyAgg,
+      todayPrepaidReporting,
+      monthPrepaidReporting,
+      todayCollections,
+      monthCollections,
+      outstanding,
+    ] = await Promise.all([
       LoyaltyLedger.aggregate([
       {
         $match: {
@@ -810,6 +877,9 @@ exports.getDashboardSummary = async (req, res) => {
       ]),
       getPrepaidRevenueSummary({ vendorId, from: today }),
       getPrepaidRevenueSummary({ vendorId, from: monthStart }),
+      getPaymentCollections({ vendorId, from: today }),
+      getPaymentCollections({ vendorId, from: monthStart }),
+      getTotalOutstanding({ vendorId }),
     ]);
 
     const loyaltyRow = loyaltyAgg?.[0] || {};
@@ -824,12 +894,15 @@ exports.getDashboardSummary = async (req, res) => {
         todayNetBillValue: todayFinancials.netBillValue,
         todayDiscountsGiven: todayFinancials.discountsGiven,
         todayRewardsRedeemed: todayFinancials.rewardsRedeemed,
-        todayNetCollected: todayFinancials.netCollected,
-        todayOnlineCollected: todayFinancials.onlineCollected,
-        todayCashCollected: todayFinancials.cashCollected,
-        todayCardCollected: todayFinancials.cardCollected,
-        todayNotRecordedCollected: todayFinancials.notRecordedCollected,
-        todayPrepaidReporting,
+        todaySalesRevenue: todayFinancials.salesRevenue,
+        todayPaymentCollections: todayCollections.paymentCollections,
+        todayNetCollected: todayCollections.paymentCollections,
+        todayOnlineCollected: todayCollections.onlineCollected,
+        todayUpiCollected: todayCollections.upiCollected,
+        todayCashCollected: todayCollections.cashCollected,
+        todayCardCollected: todayCollections.cardCollected,
+        todayNotRecordedCollected: todayCollections.notRecordedCollected,
+        todayPrepaidReporting: withActualPaymentCollections(todayPrepaidReporting, todayCollections),
         monthRevenue,
         monthOrders,
         monthAvgBill,
@@ -837,12 +910,16 @@ exports.getDashboardSummary = async (req, res) => {
         monthNetBillValue: monthFinancials.netBillValue,
         monthDiscountsGiven: monthFinancials.discountsGiven,
         monthRewardsRedeemed: monthFinancials.rewardsRedeemed,
-        monthNetCollected: monthFinancials.netCollected,
-        monthOnlineCollected: monthFinancials.onlineCollected,
-        monthCashCollected: monthFinancials.cashCollected,
-        monthCardCollected: monthFinancials.cardCollected,
-        monthNotRecordedCollected: monthFinancials.notRecordedCollected,
-        monthPrepaidReporting,
+        monthSalesRevenue: monthFinancials.salesRevenue,
+        monthPaymentCollections: monthCollections.paymentCollections,
+        monthNetCollected: monthCollections.paymentCollections,
+        monthOnlineCollected: monthCollections.onlineCollected,
+        monthUpiCollected: monthCollections.upiCollected,
+        monthCashCollected: monthCollections.cashCollected,
+        monthCardCollected: monthCollections.cardCollected,
+        monthNotRecordedCollected: monthCollections.notRecordedCollected,
+        monthPrepaidReporting: withActualPaymentCollections(monthPrepaidReporting, monthCollections),
+        ...outstanding,
         loyaltyEarned: loyaltyRow.earned || 0,
         loyaltyRedeemed: loyaltyRow.redeemed || 0,
       },
@@ -866,7 +943,7 @@ exports.getFinancialYearMonthly = async (req, res) => {
     const rollingStart = rollingWindow.start;
     const rollingEnd = rollingWindow.endExclusive;
 
-    const [aggregationResult, prepaidMonthly] = await Promise.all([
+    const [aggregationResult, prepaidMonthly, collectionMonthly] = await Promise.all([
       BillingSession.aggregate([
       {
         $match: {
@@ -891,6 +968,12 @@ exports.getFinancialYearMonthly = async (req, res) => {
       { $sort: { _id: 1 } },
       ]),
       getPrepaidRevenueMonthly({ vendorId, from: rollingStart, to: rollingEnd }),
+      getPaymentCollections({
+        vendorId,
+        from: rollingStart,
+        to: rollingEnd,
+        period: "month",
+      }),
     ]);
 
     const MONTH_LABELS = [
@@ -927,6 +1010,7 @@ exports.getFinancialYearMonthly = async (req, res) => {
       const { year, month: monthIndex, monthKey } = calendarMonth;
       const month = MONTH_LABELS[monthIndex];
       const row = monthMap[monthKey] || {};
+      const collections = collectionMonthly.get(monthKey) || {};
 
       return {
         month,
@@ -941,15 +1025,21 @@ exports.getFinancialYearMonthly = async (req, res) => {
         netBillValue: row.netBillValue || row.revenue || 0,
         discountsGiven: row.discountsGiven || 0,
         rewardsRedeemed: row.rewardsRedeemed || 0,
-        netCollected: row.netCollected || 0,
-        onlineCollected: row.onlineCollected || 0,
-        cashCollected: row.cashCollected || 0,
-        cardCollected: row.cardCollected || 0,
-        notRecordedCollected: row.notRecordedCollected || 0,
+        salesRevenue: row.netBillValue || row.revenue || 0,
+        paymentCollections: collections.paymentCollections || 0,
+        netCollected: collections.paymentCollections || 0,
+        onlineCollected: collections.onlineCollected || 0,
+        upiCollected: collections.upiCollected || 0,
+        cashCollected: collections.cashCollected || 0,
+        cardCollected: collections.cardCollected || 0,
+        notRecordedCollected: collections.notRecordedCollected || 0,
         totalBills: row.totalBills || row.orders || 0,
         orders: row.orders || 0,
         avgBill: row.avgBill || 0,
-        prepaidReporting: prepaidMonthly.get(monthKey) || {},
+        prepaidReporting: withActualPaymentCollections(
+          prepaidMonthly.get(monthKey) || {},
+          collections
+        ),
       };
     });
 
@@ -1034,7 +1124,7 @@ exports.getDailyTrend = async (req, res) => {
       throw error;
     }
 
-    const [trend, prepaidDaily] = await Promise.all([
+    const [trend, prepaidDaily, collectionDaily] = await Promise.all([
       BillingSession.aggregate([
         {
           $match: {
@@ -1059,11 +1149,13 @@ exports.getDailyTrend = async (req, res) => {
         { $sort: { _id: 1 } },
       ]),
       getPrepaidRevenueDaily({ vendorId, from, to: endExclusive }),
+      getPaymentCollections({ vendorId, from, to: endExclusive, period: "day" }),
     ]);
     const trendMap = new Map(trend.map((row) => [String(row._id), row]));
     const data = dayKeys.map((date) => {
       const row = trendMap.get(date) || {};
       const summary = buildFinancialSummary(row);
+      const collections = collectionDaily.get(date) || {};
       const day = Number(date.slice(-2));
       return {
         _id: { day, date },
@@ -1075,18 +1167,25 @@ exports.getDailyTrend = async (req, res) => {
         billValue: summary.billValue,
         discountsGiven: summary.discountsGiven,
         rewardsRedeemed: summary.rewardsRedeemed,
-        netCollected: summary.netCollected,
-        onlineCollected: summary.onlineCollected,
-        cashCollected: summary.cashCollected,
-        cardCollected: summary.cardCollected,
-        notRecordedCollected: summary.notRecordedCollected,
+        salesRevenue: summary.salesRevenue,
+        paymentCollections: collections.paymentCollections || 0,
+        netCollected: collections.paymentCollections || 0,
+        onlineCollected: collections.onlineCollected || 0,
+        upiCollected: collections.upiCollected || 0,
+        cashCollected: collections.cashCollected || 0,
+        cardCollected: collections.cardCollected || 0,
+        notRecordedCollected: collections.notRecordedCollected || 0,
         paymentBreakdown: {
-          onlineCollected: summary.onlineCollected,
-          cashCollected: summary.cashCollected,
-          cardCollected: summary.cardCollected,
-          notRecordedCollected: summary.notRecordedCollected,
+          onlineCollected: collections.onlineCollected || 0,
+          upiCollected: collections.upiCollected || 0,
+          cashCollected: collections.cashCollected || 0,
+          cardCollected: collections.cardCollected || 0,
+          notRecordedCollected: collections.notRecordedCollected || 0,
         },
-        prepaidReporting: prepaidDaily.get(date) || normalizeReportingRows(),
+        prepaidReporting: withActualPaymentCollections(
+          prepaidDaily.get(date) || normalizeReportingRows(),
+          collections
+        ),
       };
     });
 
@@ -1165,6 +1264,7 @@ exports.getBillsDrilldown = async (req, res) => {
       const normalizedPaymentMode = getNormalizedPaymentMode(
         bill.paymentMode || paymentAllocation.paymentMode
       );
+      const settlement = getSettlementSummary({ bill, transaction });
 
       return {
         billId: bill._id,
@@ -1174,7 +1274,12 @@ exports.getBillsDrilldown = async (req, res) => {
         billValue: financials.billValue,
         netBillValue: financials.netBillValue,
         rewardsRedeemedValue: financials.rewardsRedeemedValue,
-        netCollected: financials.netCollected,
+        salesRevenue: financials.netBillValue,
+        netCollected: settlement.receivedPaise / 100,
+        amountReceived: settlement.receivedPaise / 100,
+        outstanding: settlement.outstandingPaise / 100,
+        paymentStatus: settlement.paymentStatus,
+        paymentTrackingVersion: settlement.paymentTrackingVersion,
         membershipDiscountAmount: financials.membershipDiscountAmount,
         additionalManualDiscountAmount: financials.additionalManualDiscountAmount,
         totalSavings: financials.totalSavings,
@@ -1217,6 +1322,190 @@ exports.getBillsDrilldown = async (req, res) => {
   }
 };
 
+exports.getCancelledBills = async (req, res) => {
+  try {
+    const { vendorId } = req.query;
+    if (!vendorId || !mongoose.Types.ObjectId.isValid(vendorId)) {
+      return res.status(400).json({ success: false, message: "Valid vendorId required" });
+    }
+
+    const limit = parseBillPageLimit(req.query.limit);
+    const cursor = decodeCancelledBillCursor(req.query.cursor);
+    const { from, endExclusive } = resolveReportingRange(req.query, { requireBounded: true });
+    const vendorObjectId = new mongoose.Types.ObjectId(vendorId);
+    const match = {
+      vendorId: vendorObjectId,
+      status: "CANCELLED",
+      cancelledAt: { $gte: from, $lt: endExclusive },
+    };
+    const cursorMatch = cursor
+      ? {
+          $or: [
+            { cancelledAt: { $lt: cursor.cancelledAt } },
+            { cancelledAt: cursor.cancelledAt, _id: { $lt: cursor.id } },
+          ],
+        }
+      : {};
+
+    const [result] = await BillingSession.aggregate([
+      { $match: match },
+      {
+        $lookup: {
+          from: Transaction.collection.name,
+          localField: "_id",
+          foreignField: "billingSessionId",
+          as: "reportingTransactions",
+        },
+      },
+      { $set: { reportingTransaction: { $first: "$reportingTransactions" } } },
+      {
+        $set: {
+          reportingPayablePaise: {
+            $cond: [
+              { $eq: ["$paymentTrackingVersion", 1] },
+              { $ifNull: ["$payablePaise", 0] },
+              {
+                $cond: [
+                  { $or: [
+                    { $ne: [{ $ifNull: ["$prepaidSettlementSnapshot", null] }, null] },
+                    { $ne: [{ $ifNull: ["$reportingTransaction.prepaidSettlementSnapshot", null] }, null] },
+                  ] },
+                  0,
+                  {
+                    $round: [{
+                      $multiply: [
+                        { $max: [{ $ifNull: ["$reportingTransaction.finalPaidAmount", {
+                          $subtract: [
+                            { $ifNull: ["$totalAmount", 0] },
+                            { $ifNull: ["$pointsRedeemed", 0] },
+                          ],
+                        }] }, 0] },
+                        100,
+                      ],
+                    }, 0],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $set: {
+          reportingReceivedPaise: {
+            $cond: [
+              { $eq: ["$paymentTrackingVersion", 1] },
+              { $ifNull: ["$receivedPaise", 0] },
+              {
+                $cond: [
+                  { $or: [
+                    { $ne: [{ $ifNull: ["$prepaidSettlementSnapshot", null] }, null] },
+                    { $ne: [{ $ifNull: ["$reportingTransaction.prepaidSettlementSnapshot", null] }, null] },
+                  ] },
+                  0,
+                  "$reportingPayablePaise",
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $facet: {
+          summary: [{
+            $group: {
+              _id: null,
+              totalCancelledBills: { $sum: 1 },
+              totalCancelledBillValuePaise: { $sum: "$reportingPayablePaise" },
+            },
+          }],
+          items: [
+            { $match: cursorMatch },
+            { $sort: { cancelledAt: -1, _id: -1 } },
+            { $limit: limit + 1 },
+            {
+              $project: {
+                _id: 1,
+                customerId: 1,
+                customerNameSnapshot: 1,
+                customerPhoneSnapshot: 1,
+                createdAt: 1,
+                completedAt: 1,
+                cancelledAt: 1,
+                cancelledBy: 1,
+                cancellationReason: 1,
+                cancellationNote: 1,
+                cancellationAuthorizationMethod: 1,
+                reportingPayablePaise: 1,
+                reportingReceivedPaise: 1,
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    const rows = result?.items || [];
+    const hasMore = rows.length > limit;
+    const pageBills = rows.slice(0, limit);
+    const [customerMap, profileNameMap, cancellationActorLabels] = await Promise.all([
+      getCustomerMapForBills(pageBills),
+      getVendorCustomerProfileNameMap(vendorId, pageBills),
+      getCancellationActorLabelMap(vendorObjectId, pageBills),
+    ]);
+    const data = pageBills.map((bill) => {
+      const customer = buildCustomerDisplayForBill(bill, customerMap, profileNameMap);
+      const customerMobile = String(bill.customerPhoneSnapshot || "").trim() ||
+        (customer.phone === "Walk-in" ? "" : customer.phone);
+      return {
+        billId: String(bill._id),
+        customerName: customer.customerName,
+        customerMobile,
+        originalBillAt: bill.completedAt || bill.createdAt || null,
+        cancelledAt: bill.cancelledAt,
+        finalBillAmountPaise: toSafeNumber(bill.reportingPayablePaise),
+        receivedBeforeCancellationPaise: toSafeNumber(bill.reportingReceivedPaise),
+        cancelledBy: bill.cancelledBy
+          ? {
+              id: String(bill.cancelledBy),
+              label: cancellationActorLabels.get(String(bill.cancelledBy)) || "Not recorded",
+            }
+          : null,
+        cancellationReason: bill.cancellationReason || "",
+        cancellationNote: bill.cancellationNote || "",
+      };
+    });
+    const summary = result?.summary?.[0] || {};
+
+    res.json({
+      success: true,
+      data,
+      summary: {
+        totalCancelledBills: toSafeNumber(summary.totalCancelledBills),
+        totalCancelledBillValuePaise: toSafeNumber(summary.totalCancelledBillValuePaise),
+      },
+      pagination: {
+        limit,
+        hasMore,
+        nextCursor: hasMore && pageBills.length
+          ? encodeCancelledBillCursor(pageBills[pageBills.length - 1])
+          : null,
+      },
+      range: {
+        from: from.toISOString(),
+        endExclusive: endExclusive.toISOString(),
+        timezone: REPORTING_TIMEZONE,
+      },
+    });
+  } catch (err) {
+    if (err?.statusCode === 400 || err instanceof TypeError) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+    console.error("getCancelledBills error", err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
 exports.getBillsSummary = async (req, res) => {
   try {
     const { vendorId } = req.query;
@@ -1238,7 +1527,7 @@ exports.getBillsSummary = async (req, res) => {
     const createdAtRange = buildCreatedAtRange(range);
     if (createdAtRange) match.createdAt = createdAtRange;
 
-    const [rows, prepaidReporting] = await Promise.all([
+    const [rows, prepaidReporting, collections, outstanding] = await Promise.all([
       BillingSession.aggregate([
         { $match: match },
         ...withTransactionLookupStages(),
@@ -1249,6 +1538,12 @@ exports.getBillsSummary = async (req, res) => {
         from: range.from,
         to: range.endExclusive,
       }),
+      getPaymentCollections({
+        vendorId,
+        from: range.from,
+        to: range.endExclusive,
+      }),
+      getTotalOutstanding({ vendorId }),
     ]);
 
     const summary = buildFinancialSummary(rows?.[0] || {});
@@ -1257,16 +1552,21 @@ exports.getBillsSummary = async (req, res) => {
       success: true,
       data: {
         billValue: summary.billValue,
+        salesRevenue: summary.salesRevenue,
         discountsGiven: summary.discountsGiven,
         rewardsRedeemed: summary.rewardsRedeemed,
-        netCollected: summary.netCollected,
+        paymentCollections: collections.paymentCollections,
+        netCollected: collections.paymentCollections,
         totalBills: summary.totalBills,
         pointsDistributed: summary.pointsDistributed,
-        onlineCollected: summary.onlineCollected,
-        cashCollected: summary.cashCollected,
-        cardCollected: summary.cardCollected,
-        notRecordedCollected: summary.notRecordedCollected,
-        prepaidReporting,
+        onlineCollected: collections.onlineCollected,
+        upiCollected: collections.upiCollected,
+        cashCollected: collections.cashCollected,
+        cardCollected: collections.cardCollected,
+        notRecordedCollected: collections.notRecordedCollected,
+        membershipCollections: collections.membershipCollections,
+        ...outstanding,
+        prepaidReporting: withActualPaymentCollections(prepaidReporting, collections),
       },
     });
   } catch (err) {
@@ -1505,10 +1805,13 @@ exports._private = {
   buildUnreconciledBillFinancials,
   buildCreatedAtRange,
   decodeBillCursor,
+  decodeCancelledBillCursor,
   encodeBillCursor,
+  encodeCancelledBillCursor,
   parseBillPageLimit,
   resolveExclusiveEnd,
   resolveReportingRange,
   resolveStylistReportingRange,
+  withActualPaymentCollections,
   expandRetailRevenueLine,
 };

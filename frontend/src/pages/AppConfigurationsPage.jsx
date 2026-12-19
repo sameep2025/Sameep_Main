@@ -14,6 +14,22 @@ const WHATSAPP_BILLING_VARIABLE_OPTIONS = [
   { value: "billPath", label: "Bill Path" },
 ];
 
+const WHATSAPP_APPOINTMENT_VARIABLE_OPTIONS = [
+  { value: "customerName", label: "Customer Name" },
+  { value: "businessName", label: "Business Name" },
+  { value: "appointmentServices", label: "Appointment Services" },
+  { value: "appointmentDate", label: "Appointment Date" },
+  { value: "appointmentTime", label: "Appointment Time" },
+  { value: "businessContactNumber", label: "Business Contact Number" },
+];
+const DEFAULT_WHATSAPP_APPOINTMENT_CONFIG = {
+  configured: false,
+  templateProfile: "appointment_confirmation_v1",
+  templateName: "appointment_confirmation",
+  language: "en",
+  bodyVariables: WHATSAPP_APPOINTMENT_VARIABLE_OPTIONS.map((option) => option.value),
+};
+
 const TEMPLATE_PROFILE_PRESETS = {
   legacy_7_param: {
     bodyVariables: [
@@ -86,6 +102,11 @@ function AppConfigurationsPage() {
   });
   const [savingWhatsAppBilling, setSavingWhatsAppBilling] = useState(false);
   const [whatsAppBillingMessage, setWhatsAppBillingMessage] = useState("");
+  const [whatsAppAppointmentConfig, setWhatsAppAppointmentConfig] = useState(
+    DEFAULT_WHATSAPP_APPOINTMENT_CONFIG
+  );
+  const [savingWhatsAppAppointment, setSavingWhatsAppAppointment] = useState(false);
+  const [whatsAppAppointmentMessage, setWhatsAppAppointmentMessage] = useState("");
   const [templateLibrary, setTemplateLibrary] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [templateDraftName, setTemplateDraftName] = useState("");
@@ -231,6 +252,22 @@ function AppConfigurationsPage() {
       }
 
       try {
+        const res = await API.get("/api/app-config/whatsapp-appointment");
+        setWhatsAppAppointmentConfig({
+          configured: res.data?.configured === true,
+          templateProfile: "appointment_confirmation_v1",
+          templateName: res.data?.templateName || "appointment_confirmation",
+          language: res.data?.language || "en",
+          bodyVariables:
+            Array.isArray(res.data?.bodyVariables) && res.data.bodyVariables.length === 6
+              ? res.data.bodyVariables
+              : DEFAULT_WHATSAPP_APPOINTMENT_CONFIG.bodyVariables,
+        });
+      } catch (err) {
+        console.error("Failed to load WhatsApp appointment config", err);
+      }
+
+      try {
         const res = await API.get("/api/app-config/whatsapp-enquiry");
         setWhatsAppEnquiryConfig({
           templateName: res.data?.templateName || "vendor_enquiry",
@@ -307,6 +344,40 @@ function AppConfigurationsPage() {
     } finally {
       setSavingWhatsAppBilling(false);
     }
+  };
+
+  const handleSaveWhatsAppAppointment = async () => {
+    try {
+      setSavingWhatsAppAppointment(true);
+      setWhatsAppAppointmentMessage("");
+      const response = await API.post("/api/app-config/whatsapp-appointment", {
+        templateProfile: "appointment_confirmation_v1",
+        templateName: (whatsAppAppointmentConfig.templateName || "").trim(),
+        language: (whatsAppAppointmentConfig.language || "en").trim() || "en",
+        bodyVariables: whatsAppAppointmentConfig.bodyVariables,
+      });
+      setWhatsAppAppointmentConfig((current) => ({
+        ...current,
+        ...response.data,
+        configured: true,
+      }));
+      setWhatsAppAppointmentMessage("Appointment confirmation configuration saved.");
+    } catch (err) {
+      console.error("Failed to save WhatsApp appointment config", err);
+      setWhatsAppAppointmentMessage(
+        err?.response?.data?.message || "Failed to save appointment confirmation configuration."
+      );
+    } finally {
+      setSavingWhatsAppAppointment(false);
+    }
+  };
+
+  const handleAppointmentVariableChange = (index, value) => {
+    setWhatsAppAppointmentConfig((current) => {
+      const bodyVariables = [...current.bodyVariables];
+      bodyVariables[index] = value;
+      return { ...current, bodyVariables };
+    });
   };
 
   const handleTemplateProfileChange = (nextProfile) => {
@@ -488,6 +559,127 @@ function AppConfigurationsPage() {
       <h1 style={{ fontSize: "24px", marginBottom: "20px", color: "#333" }}>
         App Configurations
       </h1>
+
+      <section
+        aria-labelledby="whatsapp-appointment-config-heading"
+        style={{
+          border: "1px solid #ddd",
+          borderRadius: "8px",
+          padding: "20px",
+          marginBottom: "20px",
+          background: "#fff",
+          boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+        }}
+      >
+        <h2
+          id="whatsapp-appointment-config-heading"
+          style={{ fontSize: "18px", marginBottom: "10px", color: "#00AEEF" }}
+        >
+          WhatsApp Appointment Confirmation
+        </h2>
+        <p style={{ marginBottom: "15px", color: "#555" }}>
+          Configure the centrally approved Utility template used after an appointment is confirmed.
+        </p>
+
+        <div style={{ display: "grid", gap: "12px", maxWidth: "640px" }}>
+          <label style={{ display: "grid", gap: "6px", fontSize: "14px", color: "#333" }}>
+            <span>Template profile</span>
+            <input
+              type="text"
+              readOnly
+              value="appointment_confirmation_v1"
+              style={{ width: "100%", padding: "10px 12px", borderRadius: "4px", border: "1px solid #ccc", background: "#f8fafc" }}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: "6px", fontSize: "14px", color: "#333" }}>
+            <span>Meta template name</span>
+            <input
+              type="text"
+              value={whatsAppAppointmentConfig.templateName}
+              onChange={(event) => setWhatsAppAppointmentConfig((current) => ({
+                ...current,
+                templateName: event.target.value,
+              }))}
+              placeholder="appointment_confirmation"
+              style={{ width: "100%", padding: "10px 12px", borderRadius: "4px", border: "1px solid #ccc" }}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: "6px", fontSize: "14px", color: "#333", maxWidth: "220px" }}>
+            <span>Language code</span>
+            <input
+              type="text"
+              value={whatsAppAppointmentConfig.language}
+              onChange={(event) => setWhatsAppAppointmentConfig((current) => ({
+                ...current,
+                language: event.target.value,
+              }))}
+              placeholder="en"
+              style={{ width: "100%", padding: "10px 12px", borderRadius: "4px", border: "1px solid #ccc" }}
+            />
+          </label>
+
+          <div style={{ display: "grid", gap: "10px" }}>
+            <span style={{ fontSize: "14px", color: "#333" }}>Body variable order</span>
+            {whatsAppAppointmentConfig.bodyVariables.map((variableName, index) => (
+              <label
+                key={`appointment-body-variable-${index}`}
+                style={{ display: "grid", gap: "6px", fontSize: "13px", color: "#555" }}
+              >
+                <span>{`Variable ${index + 1}`}</span>
+                <select
+                  value={variableName}
+                  onChange={(event) => handleAppointmentVariableChange(index, event.target.value)}
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: "4px", border: "1px solid #ccc", background: "#fff" }}
+                >
+                  {WHATSAPP_APPOINTMENT_VARIABLE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+
+          <p style={{ margin: 0, fontSize: "13px", color: "#666" }}>
+            Expected order: Customer, Business, Services, Date, Time and Business Contact. Verify the approved Meta definition before saving.
+          </p>
+          {!whatsAppAppointmentConfig.configured ? (
+            <p style={{ margin: 0, fontSize: "13px", color: "#b45309" }}>
+              Not configured. Appointment notifications remain safely disabled.
+            </p>
+          ) : null}
+
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={handleSaveWhatsAppAppointment}
+              disabled={savingWhatsAppAppointment}
+              style={{
+                padding: "10px 14px",
+                borderRadius: "4px",
+                border: "1px solid #00AEEF",
+                background: savingWhatsAppAppointment ? "#93c5fd" : "#00AEEF",
+                color: "#fff",
+                cursor: "pointer",
+                fontSize: "14px",
+              }}
+            >
+              {savingWhatsAppAppointment ? "Saving..." : "Save Appointment Confirmation"}
+            </button>
+            {whatsAppAppointmentMessage ? (
+              <span style={{
+                fontSize: "13px",
+                color: whatsAppAppointmentMessage.includes("Failed") || whatsAppAppointmentMessage.includes("requires")
+                  ? "#b91c1c"
+                  : "#166534",
+              }}>
+                {whatsAppAppointmentMessage}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </section>
 
       <div
         style={{

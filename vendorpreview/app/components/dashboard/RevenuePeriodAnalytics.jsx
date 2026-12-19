@@ -33,9 +33,12 @@ function emptySummary() {
   return {
     totalBills: 0,
     billValue: 0,
+    salesRevenue: 0,
     discountsGiven: 0,
     rewardsRedeemed: 0,
     netCollected: 0,
+    paymentCollections: 0,
+    totalOutstanding: 0,
     onlineCollected: 0,
     cashCollected: 0,
     cardCollected: 0,
@@ -49,9 +52,12 @@ function normalizeSummary(source) {
   return {
     totalBills: Number(summary.totalBills || 0),
     billValue: Number(summary.billValue || 0),
+    salesRevenue: Number(summary.salesRevenue ?? summary.netBillValue ?? 0),
     discountsGiven: Number(summary.discountsGiven || 0),
     rewardsRedeemed: Number(summary.rewardsRedeemed || 0),
-    netCollected: Number(summary.netCollected || 0),
+    paymentCollections: Number(summary.paymentCollections ?? summary.netCollected ?? 0),
+    netCollected: Number(summary.paymentCollections ?? summary.netCollected ?? 0),
+    totalOutstanding: Number(summary.totalOutstanding || 0),
     onlineCollected: Number(summary.onlineCollected || 0),
     cashCollected: Number(summary.cashCollected || 0),
     cardCollected: Number(summary.cardCollected || 0),
@@ -113,10 +119,11 @@ function SummaryGrid({ summary, title }) {
   });
   const cards = [
     ["Completed Bills", summary.totalBills],
-    ["Gross Bill Value", currencyFmt.format(summary.billValue)],
+    ["Sales Revenue", currencyFmt.format(summary.salesRevenue)],
     ["Discounts", currencyFmt.format(summary.discountsGiven)],
     ["Rewards Redeemed", currencyFmt.format(summary.rewardsRedeemed)],
-    ["Net Collected", currencyFmt.format(summary.netCollected)],
+    ["Payment Collections", currencyFmt.format(summary.paymentCollections)],
+    ["Total Outstanding · All dates", currencyFmt.format(summary.totalOutstanding)],
     ["Average Bill Value", averageCurrencyFmt.format(averages.averageBillValue)],
     ["Average Collection", averageCurrencyFmt.format(averages.averageCollection)],
   ];
@@ -133,7 +140,7 @@ function SummaryGrid({ summary, title }) {
       </div>
       <div className="revenue-analytics-payment-grid">
         <span>Cash <strong>{currencyFmt.format(summary.cashCollected)}</strong></span>
-        <span>Online <strong>{currencyFmt.format(summary.onlineCollected)}</strong></span>
+        <span>UPI / Online <strong>{currencyFmt.format(summary.onlineCollected)}</strong></span>
         <span>Card <strong>{currencyFmt.format(summary.cardCollected)}</strong></span>
         <span>Not Recorded <strong>{currencyFmt.format(summary.notRecordedCollected)}</strong></span>
       </div>
@@ -327,7 +334,7 @@ export default function RevenuePeriodAnalytics({
       {showPeriodSummary ? <SummaryGrid summary={periodSummary} title={`${periodLabel} Summary`} /> : null}
 
       <div className="revenue-panel-section-title">
-        Daily Net Collection
+        Daily Payment Collections
         <span className="revenue-panel-section-note">Tap a day to inspect bills</span>
       </div>
       {trend.length === 0 ? (
@@ -337,7 +344,7 @@ export default function RevenuePeriodAnalytics({
           points={trend}
           selectedKey={selectedDate}
           onSelect={setSelectedDate}
-          ariaLabel={`${periodLabel} daily net collection`}
+          ariaLabel={`${periodLabel} daily payment collections`}
           defaultType={defaultChartType}
         />
       )}
@@ -373,9 +380,12 @@ export default function RevenuePeriodAnalytics({
                             Billed By: {formatBillingOperator(bill.billedBy)}
                           </div>
                           <div className="revenue-panel-chip-row">
-                            <span className="revenue-panel-chip">Gross Bill Value {currencyFmt.format(financials.billValue)}</span>
+                            <span className="revenue-panel-chip">Sales Revenue {currencyFmt.format(Number(bill.salesRevenue ?? bill.netBillValue ?? 0))}</span>
                             <span className="revenue-panel-chip">Rewards {currencyFmt.format(financials.rewards)}</span>
-                            <span className="revenue-panel-chip">Net Collected {currencyFmt.format(financials.netCollected)}</span>
+                            <span className="revenue-panel-chip">Received {currencyFmt.format(financials.netCollected)}</span>
+                            {Number(bill.outstanding || 0) > 0 ? (
+                              <span className="revenue-panel-chip">Outstanding {currencyFmt.format(Number(bill.outstanding))}</span>
+                            ) : null}
                             <span className="revenue-panel-chip">{getPaymentLabel(bill)}</span>
                           </div>
                           {expanded ? (

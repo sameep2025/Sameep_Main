@@ -9,6 +9,7 @@ const originalJwtSecret = process.env.JWT_SECRET;
 process.env.JWT_SECRET = "inventory-api-integration-secret";
 
 const Customer = require("../../models/Customer");
+const BillingPayment = require("../../models/BillingPayment");
 const BillingSession = require("../../models/BillingSession");
 const DummyVendor = require("../../models/DummyVendor");
 const InventoryProduct = require("../../models/InventoryProduct");
@@ -22,6 +23,7 @@ const VendorMenuNode = require("../../models/VendorMenuNode");
 const VendorResource = require("../../models/VendorResource");
 const inventoryRoutes = require("../../routes/vendorInventoryRoutes");
 const billingRoutes = require("../../routes/billingRoutes");
+const vendorCustomerRoutes = require("../../routes/vendorCustomerRoutes");
 const vendorMenuRoutes = require("../../routes/vendorMenuRoutes");
 const { postInventoryMovement } = require("../../services/inventoryStockService");
 const { PrepaidMongoIntegrationHarness } = require("./mongoReplSetHarness");
@@ -29,6 +31,7 @@ const { PrepaidMongoIntegrationHarness } = require("./mongoReplSetHarness");
 const harness = new PrepaidMongoIntegrationHarness();
 const indexedModels = [
   Customer,
+  BillingPayment,
   BillingSession,
   DummyVendor,
   Session,
@@ -47,6 +50,7 @@ function app() {
   const instance = express();
   instance.use(express.json());
   instance.use("/api/vendor/inventory", inventoryRoutes);
+  instance.use("/api/vendor/dashboard", vendorCustomerRoutes);
   instance.use("/api/vendor-menu", vendorMenuRoutes);
   instance.use("/api/billing", billingRoutes);
   return instance;
@@ -1072,6 +1076,169 @@ test("completed bills deduct mapped service stock once and retain immutable cons
   );
   const unchanged = await BillingSession.findById(billingId).lean();
   assert.equal(unchanged.inventoryConsumptionSnapshot.lines[0].consumptions[0].defaultConsumptionPerService, 12);
+});
+
+test("HTTP partial billing requires a valid customer mobile and preserves legacy anonymous settlement", async () => {
+  const http = app();
+  const identity = await vendorSession();
+  const service = await createService(identity, { name: "Partial Payment Service", price: 500 });
+
+  async function createAndUpdateBill(customerId = null) {
+    const created = await request(http)
+      .post("/api/billing/create")
+      .set(auth(identity.token))
+      .send({ vendorId: identity.vendor._id, customerId });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const billingId = created.body.data._id;
+    const updated = await request(http)
+      .post("/api/billing/update")
+      .set(auth(identity.token))
+      .send({
+        billingId,
+        cartItems: [{
+          itemId: service._id,
+          itemSource: "vendor_menu_node",
+          itemType: "SERVICE",
+          name: service.name,
+          price: 500,
+          qty: 1,
+          total: 500,
+        }],
+      });
+    assert.equal(updated.status, 200, JSON.stringify(updated.body));
+    return billingId;
+  }
+
+  const fullId = await createAndUpdateBill();
+  const full = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({ billingId: fullId, paymentMode: "ONLINE" });
+  assert.equal(full.status, 200, JSON.stringify(full.body));
+  assert.equal(full.body.type, "WALK_IN");
+  assert.equal(full.body.settlement.paymentStatus, "PAID");
+
+  const partialId = await createAndUpdateBill();
+  const partial = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({
+      billingId: partialId,
+      amountReceivedPaise: 20000,
+      paymentMode: "CASH",
+      paymentBreakdown: { cashAmountPaise: 20000, onlineAmountPaise: 0, cardAmountPaise: 0 },
+    });
+  assert.equal(partial.status, 400, JSON.stringify(partial.body));
+  assert.equal(partial.body.code, "partial_payment_customer_mobile_required");
+  assert.equal((await BillingSession.findById(partialId).lean()).status, "ACTIVE");
+  assert.equal(await BillingPayment.countDocuments({ billingSessionId: partialId }), 0);
+  assert.equal(await Transaction.countDocuments({ billingSessionId: partialId }), 0);
+
+  const zeroId = await createAndUpdateBill();
+  const zero = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({ billingId: zeroId, amountReceivedPaise: 0 });
+  assert.equal(zero.status, 400, JSON.stringify(zero.body));
+  assert.equal(zero.body.code, "partial_payment_customer_mobile_required");
+  assert.equal(await BillingPayment.countDocuments({ billingSessionId: zeroId }), 0);
+  const zeroBill = await BillingSession.findById(zeroId).lean();
+  assert.equal(zeroBill.status, "ACTIVE");
+  assert.equal(zeroBill.paymentMode, undefined);
+  assert.equal(zeroBill.paymentBreakdown, undefined);
+
+  const registeredId = await createAndUpdateBill(identity.owner._id);
+  const registered = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({ billingId: registeredId, amountReceivedPaise: 10000, paymentMode: "ONLINE" });
+  assert.equal(registered.status, 200, JSON.stringify(registered.body));
+  assert.equal(registered.body.type, "CUSTOMER");
+  assert.equal(registered.body.settlement.outstandingPaise, 40000);
+  assert.equal(await BillingPayment.countDocuments({ billingSessionId: registeredId }), 1);
+  assert.equal((await BillingSession.findById(registeredId).lean()).customerPhoneSnapshot, identity.owner.fullNumber);
+
+  const newCustomerPhone = `78888${String(++suffix).padStart(5, "0")}`;
+  const resolvedNewCustomer = await request(http)
+    .post("/api/vendor/dashboard/customer/resolve")
+    .set(auth(identity.token))
+    .send({ vendorId: identity.vendor._id, phone: newCustomerPhone });
+  assert.equal(resolvedNewCustomer.status, 200, JSON.stringify(resolvedNewCustomer.body));
+  const resolvedNewCustomerId = resolvedNewCustomer.body.data.customerId;
+  const newCustomerId = await createAndUpdateBill(resolvedNewCustomerId);
+  const newCustomerPartial = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({ billingId: newCustomerId, amountReceivedPaise: 15000, paymentMode: "CARD" });
+  assert.equal(newCustomerPartial.status, 200, JSON.stringify(newCustomerPartial.body));
+  assert.equal(
+    (await BillingSession.findById(newCustomerId).lean()).customerPhoneSnapshot,
+    `91${newCustomerPhone}`
+  );
+
+  const invalidCustomer = await Customer.create({
+    countryCode: "91",
+    phone: "12345",
+    fullNumber: `invalid-partial-${suffix}`,
+  });
+  const invalidCustomerId = await createAndUpdateBill(invalidCustomer._id);
+  const invalidCustomerPartial = await request(http)
+    .post("/api/billing/complete")
+    .set(auth(identity.token))
+    .send({ billingId: invalidCustomerId, amountReceivedPaise: 10000, paymentMode: "ONLINE" });
+  assert.equal(invalidCustomerPartial.status, 400, JSON.stringify(invalidCustomerPartial.body));
+  assert.equal(invalidCustomerPartial.body.code, "partial_payment_customer_mobile_required");
+  assert.equal((await BillingSession.findById(invalidCustomerId).lean()).status, "ACTIVE");
+
+  const legacyCompletedAt = new Date();
+  const legacyAnonymous = await BillingSession.create({
+    vendorId: identity.vendor._id,
+    customerId: null,
+    billingMode: "WALK_IN",
+    status: "COMPLETED",
+    completedAt: legacyCompletedAt,
+    cartItems: [],
+    totalAmount: 500,
+    grossAmount: 500,
+    paymentTrackingVersion: 1,
+    payablePaise: 50000,
+    receivedPaise: 20000,
+    outstandingPaise: 30000,
+    paymentStatus: "PARTIALLY_PAID",
+    latestPaymentAt: legacyCompletedAt,
+    paymentMode: "CASH",
+    paymentBreakdown: { cashAmountPaise: 20000, onlineAmountPaise: 0, cardAmountPaise: 0 },
+  });
+  await Transaction.create({
+    vendorId: identity.vendor._id,
+    customerId: null,
+    billingSessionId: legacyAnonymous._id,
+    totalAmount: 500,
+    grossAmount: 500,
+    finalPaidAmount: 500,
+    paymentMode: "CASH",
+    paymentStatus: "PARTIALLY_PAID",
+    billingSource: "POS_OFFLINE",
+    status: "COMPLETED",
+  });
+  const legacyCollection = await request(http)
+    .post(`/api/billing/${legacyAnonymous._id}/payments`)
+    .set(auth(identity.token))
+    .send({
+      amountPaise: 10000,
+      paymentMode: "CASH",
+      paymentBreakdown: { cashAmountPaise: 10000, onlineAmountPaise: 0, cardAmountPaise: 0 },
+      idempotencyKey: "legacy-anonymous-collection",
+    });
+  assert.equal(legacyCollection.status, 201, JSON.stringify(legacyCollection.body));
+  assert.equal(legacyCollection.body.data.settlement.outstandingPaise, 20000);
+  const cancelled = await request(http)
+    .post(`/api/billing/${legacyAnonymous._id}/cancel/vendor-confirm`)
+    .set(auth(identity.token))
+    .send({ reason: "WRONG_AMOUNT" });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal((await BillingSession.findById(legacyAnonymous._id).lean()).paymentStatus, "CANCELLED");
+
 });
 
 test("retail catalog and mixed billing use authoritative prices and idempotent stock deductions", async () => {

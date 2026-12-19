@@ -13,6 +13,17 @@ function isBillingOperatorImmutable() {
   );
 }
 
+function isInitialSettlementFieldImmutable() {
+  if (!(this instanceof mongoose.Query)) return true;
+
+  const filter = this.getFilter();
+  const update = this.getUpdate();
+  return !(
+    filter?.status === "ACTIVE" &&
+    update?.$set?.status === "COMPLETED"
+  );
+}
+
 const BillingOperatorSnapshotSchema = new mongoose.Schema(
   {
     actorType: {
@@ -439,6 +450,41 @@ const BillingSessionSchema = new mongoose.Schema(
       cardAmountPaise: { type: Number, min: 0, default: undefined },
     },
 
+    paymentTrackingVersion: {
+      type: Number,
+      enum: [1],
+      default: undefined,
+      immutable: isInitialSettlementFieldImmutable,
+    },
+    payablePaise: {
+      type: Number,
+      min: 0,
+      default: undefined,
+      immutable: isInitialSettlementFieldImmutable,
+      validate: { validator: Number.isSafeInteger, message: "Payable amount must be integer paise" },
+    },
+    receivedPaise: {
+      type: Number,
+      min: 0,
+      default: undefined,
+      validate: { validator: Number.isSafeInteger, message: "Received amount must be integer paise" },
+    },
+    outstandingPaise: {
+      type: Number,
+      min: 0,
+      default: undefined,
+      validate: { validator: Number.isSafeInteger, message: "Outstanding amount must be integer paise" },
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["UNPAID", "PARTIALLY_PAID", "PAID", "CANCELLED"],
+      default: undefined,
+    },
+    latestPaymentAt: {
+      type: Date,
+      default: null,
+    },
+
     otpVerified: {
       type: Boolean,
       default: false,
@@ -566,6 +612,16 @@ const BillingSessionSchema = new mongoose.Schema(
 BillingSessionSchema.index({ vendorId: 1, createdAt: -1 });
 BillingSessionSchema.index({ customerId: 1 });
 BillingSessionSchema.index({ publicAccessCode: 1 }, { unique: true, sparse: true });
+BillingSessionSchema.index(
+  { vendorId: 1, status: 1, paymentStatus: 1, completedAt: -1 },
+  {
+    partialFilterExpression: {
+      status: "COMPLETED",
+      paymentStatus: { $in: ["UNPAID", "PARTIALLY_PAID"] },
+    },
+    name: "billing_outstanding_vendor_status_date",
+  }
+);
 BillingSessionSchema.index(
   { vendorId: 1, "gstInvoiceSnapshot.invoiceNumber": 1 },
   {

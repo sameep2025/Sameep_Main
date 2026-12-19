@@ -111,7 +111,7 @@ test("payment UI defaults to Online and adds Card while preserving split inputs"
   assert.match(source, /Online \/ UPI Amount/);
   assert.match(source, /Card Amount/);
   assert.match(source, /inputMode="decimal"/);
-  assert.match(source, /cardAmountPaise: paymentFinalPayablePaise/);
+  assert.match(source, /cardAmountPaise: paymentAllocationTargetPaise/);
   assert.match(css, /\.quick-billing-payment-inputs/);
   assert.match(css, /\.quick-billing-standard-methods/);
   assert.doesNotMatch(source, /Cash \/ Online \/ Card \/ Split/);

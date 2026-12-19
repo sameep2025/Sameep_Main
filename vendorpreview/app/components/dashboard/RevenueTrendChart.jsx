@@ -37,7 +37,7 @@ export default function RevenueTrendChart({
     <div className="revenue-trend-shell" aria-label={ariaLabel}>
       <div className="revenue-trend-toolbar">
         <div className="revenue-trend-legend">
-          <span><i className="revenue-trend-legend-swatch" />Net collected</span>
+          <span><i className="revenue-trend-legend-swatch" />Payment collections</span>
           <span>Bill count is shown as ×N</span>
         </div>
         <div className="revenue-trend-toggle" role="group" aria-label="Chart type">
@@ -60,7 +60,7 @@ export default function RevenueTrendChart({
       {selectedPoint ? (
         <div className="revenue-trend-selected" aria-live="polite">
           <strong>{selectedPoint?.[labelField] || selectedKey}</strong>
-          <span>Net Collected {currencyFmt.format(selectedValue)}</span>
+          <span>Payment Collections {currencyFmt.format(selectedValue)}</span>
           <span>{selectedCount} completed bill{selectedCount === 1 ? "" : "s"}</span>
         </div>
       ) : null}

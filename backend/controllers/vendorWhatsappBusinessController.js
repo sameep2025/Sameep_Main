@@ -12,6 +12,7 @@ const {
 } = require("../services/metaTokenStorage");
 const { createWhatsappConnectToken } = require("../utils/whatsappConnectToken");
 const {
+  getAppointmentConfirmationSampleData,
   getBillStandardSampleData,
   getMasterTemplate,
   getTemplateBodyParameterTexts,
@@ -409,6 +410,7 @@ function upsertTemplateInstance(config, instance) {
 }
 
 function getTemplateName(template) {
+  if (template.metaTemplateName) return template.metaTemplateName;
   return `ynot_${String(template.key || "")
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "_")}_v${template.version || 1}`;
@@ -428,6 +430,13 @@ function getSampleDataForTemplate(template, config = {}, vendor = {}) {
   if (template.key === "BILL_STANDARD") {
     return getBillStandardSampleData({
       vendorName: config.displayName || vendor.businessName,
+    });
+  }
+
+  if (template.key === "APPOINTMENT_CONFIRMATION") {
+    return getAppointmentConfirmationSampleData({
+      vendorName: config.displayName || vendor.businessName,
+      businessContactNumber: vendor.phone,
     });
   }
 
@@ -1190,9 +1199,11 @@ async function submitWhatsappTemplate(req, res) {
     });
     const whatsappBusiness = {
       ...config,
-      enabled: false,
+      enabled: template.key === "BILL_STANDARD" ? false : config.enabled === true,
       provider: "meta",
-      templateStatus: templateInstance.status,
+      templateStatus: template.key === "BILL_STANDARD"
+        ? templateInstance.status
+        : config.templateStatus,
       templateInstances: upsertTemplateInstance(config, templateInstance),
     };
 
@@ -1208,7 +1219,7 @@ async function submitWhatsappTemplate(req, res) {
         preview: getTemplatePreview(template, getSampleDataForTemplate(template, config, record.vendor)),
         vendorTemplate: sanitizeTemplateInstance(templateInstance),
       },
-      message: "Standard Bill template submitted to Meta for approval.",
+      message: `${template.displayName} template submitted to Meta for approval.`,
     });
   } catch (error) {
     console.error("Failed to submit WhatsApp template:", error.code || error.message || error);
@@ -1268,9 +1279,11 @@ async function checkWhatsappTemplateStatus(req, res) {
     });
     const whatsappBusiness = {
       ...config,
-      enabled: false,
+      enabled: template.key === "BILL_STANDARD" ? false : config.enabled === true,
       provider: "meta",
-      templateStatus: templateInstance.status,
+      templateStatus: template.key === "BILL_STANDARD"
+        ? templateInstance.status
+        : config.templateStatus,
       templateInstances: upsertTemplateInstance(config, templateInstance),
     };
 
@@ -1338,9 +1351,7 @@ async function sendWhatsappTemplateTestMessage(req, res) {
     }
 
     const accessToken = getDecryptedMetaToken(config);
-    const sampleData = getBillStandardSampleData({
-      vendorName: config.displayName || record.vendor.businessName,
-    });
+    const sampleData = getSampleDataForTemplate(template, config, record.vendor);
     const bodyParameters = getTemplateBodyParameterTexts(template.key, sampleData);
     const recipientMasked = maskPhoneNumber(recipientPhoneNumber);
     logContext = {

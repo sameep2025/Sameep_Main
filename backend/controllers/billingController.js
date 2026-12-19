@@ -53,10 +53,17 @@ const {
   sendCompletedBillWhatsApp,
 } = require("../services/billingWhatsappSender");
 const {
-  buildPaymentAllocation,
   getStoredPaymentAllocation,
   moneyToPaise,
 } = require("../services/paymentAllocationService");
+const {
+  buildInitialSettlement,
+  createInitialBillingPayment,
+  getSettlementSummary,
+} = require("../services/billingSettlementService");
+const {
+  buildBillingSettlementPresentation,
+} = require("../services/billingSettlementPresentationService");
 const {
   assertNoPrepaidDiscountsOrRewards,
   assertPrepaidRequestContract,
@@ -408,6 +415,11 @@ function normalizeOtpMobile(value) {
   if (digits.length === 10) return `91${digits}`;
   if (digits.length === 12 && digits.startsWith("91")) return digits;
   return digits;
+}
+
+function normalizeBillingCustomerMobile(value) {
+  const normalized = normalizeOtpMobile(value);
+  return /^91\d{10}$/.test(normalized) ? normalized : "";
 }
 
 function isMsg91OtpVerifySuccess(response) {
@@ -1024,6 +1036,9 @@ async function cancelCompletedBillAtomically({
           cancellationOtpVerifiedAt: isOtpCancellation ? otpVerifiedAt : null,
           cancellationAuthorizationMethod: authorizationMethod,
           cancellationIdempotencyKey: cancellationKey,
+          ...(Number(bill.paymentTrackingVersion) === 1
+            ? { paymentStatus: "CANCELLED", outstandingPaise: 0 }
+            : {}),
         },
       },
       { new: true, session }
@@ -1130,6 +1145,7 @@ async function buildPublicBillResponse(bill) {
   const customerNameSnapshot = normalizeCustomerName(bill.customerNameSnapshot || "");
   const gstInvoice = buildGstInvoicePresentation(bill.gstInvoiceSnapshot);
   const prepaidSettlement = buildPrepaidBillingPresentation({ bill, transaction });
+  const settlement = await buildBillingSettlementPresentation({ bill, transaction });
 
   return {
     billId: String(bill._id),
@@ -1175,6 +1191,7 @@ async function buildPublicBillResponse(bill) {
     membership: financials.membership,
     paymentMode: prepaidSettlement?.paymentMode || transaction?.paymentMode || bill.paymentMode || "",
     ...(prepaidSettlement ? { prepaidSettlement } : {}),
+    ...(settlement ? { settlement } : {}),
     ...(gstInvoice ? { gstInvoice } : {}),
   };
 }
@@ -1430,6 +1447,11 @@ async function buildVendorHistoricalBillResponse(bill, { includeInventoryMovemen
     finalPaidAmount: financials.netCollected,
   });
   const prepaidSettlement = buildPrepaidBillingPresentation({ bill, transaction });
+  const settlement = await buildBillingSettlementPresentation({
+    bill,
+    transaction,
+    includeCollector: true,
+  });
 
   return {
     billId: String(bill._id),
@@ -1487,6 +1509,7 @@ async function buildVendorHistoricalBillResponse(bill, { includeInventoryMovemen
     paymentMode: prepaidSettlement?.paymentMode || paymentAllocation.paymentMode || "",
     paymentBreakdown: paymentAllocation.paymentBreakdown,
     ...(prepaidSettlement ? { prepaidSettlement } : {}),
+    ...(settlement ? { settlement } : {}),
     ...(gstInvoice ? { gstInvoice } : {}),
     ...(bill.inventoryConsumptionSnapshot
       ? { inventory: buildVendorInventoryPresentation(bill.inventoryConsumptionSnapshot) }
@@ -1506,6 +1529,16 @@ function buildVendorBillListItem({ bill, transaction = null, customerPhone = "" 
   });
   const effectiveCompletedAt = getEffectiveCompletedAt(bill, transaction);
   const prepaidSettlement = buildPrepaidBillingPresentation({ bill, transaction });
+  const settlementSummary = getSettlementSummary({ bill, transaction });
+  const settlement = !settlementSummary.legacy && !settlementSummary.prepaid &&
+    (settlementSummary.paymentStatus !== "PAID" || bill.status === "CANCELLED")
+    ? {
+        payablePaise: settlementSummary.payablePaise,
+        receivedPaise: settlementSummary.receivedPaise,
+        outstandingPaise: settlementSummary.outstandingPaise,
+        paymentStatus: settlementSummary.paymentStatus,
+      }
+    : null;
   const canCancel =
     bill.status === "COMPLETED" &&
     isBillWithinCancellationWindow(effectiveCompletedAt) &&
@@ -1540,6 +1573,7 @@ function buildVendorBillListItem({ bill, transaction = null, customerPhone = "" 
     paymentMode: prepaidSettlement?.paymentMode || paymentAllocation.paymentMode || "",
     paymentBreakdown: paymentAllocation.paymentBreakdown,
     ...(prepaidSettlement ? { prepaidSettlement } : {}),
+    ...(settlement ? { settlement } : {}),
     items: (bill.cartItems || []).map(buildPublicBillItem),
   };
 }
@@ -1807,13 +1841,14 @@ exports.getPublicBillDetails = async (req, res) => {
     }
 
     const bill = await BillingSession.findById(id).lean();
-    if (!bill || bill.status !== "COMPLETED") {
+    if (!bill || !["COMPLETED", "CANCELLED"].includes(bill.status)) {
       return res.status(404).json({
         success: false,
         message: "Bill not found",
       });
     }
 
+    res.set?.("Cache-Control", "private, no-store, max-age=0");
     return res.status(200).json({
       success: true,
       data: await buildPublicBillResponse(bill),
@@ -1847,13 +1882,14 @@ exports.getPublicBillDetailsByCode = async (req, res) => {
     }
 
     const bill = await BillingSession.findById(billingId).lean();
-    if (!bill || bill.status !== "COMPLETED") {
+    if (!bill || !["COMPLETED", "CANCELLED"].includes(bill.status)) {
       return res.status(404).json({
         success: false,
         message: "Bill not found",
       });
     }
 
+    res.set?.("Cache-Control", "private, no-store, max-age=0");
     return res.status(200).json({
       success: true,
       data: await buildPublicBillResponse(bill),
@@ -2523,6 +2559,7 @@ exports.completeBillingSession = async (req, res) => {
       billingId,
       paymentMode,
       paymentBreakdown,
+      amountReceivedPaise,
       prepaidAuthorizationId,
       discountMembershipId,
     } = req.body;
@@ -2658,11 +2695,15 @@ exports.completeBillingSession = async (req, res) => {
       const customerForSnapshot = isWalkIn
         ? null
         : await findCustomerById(billing.customerId, session);
-      const customerPhoneSnapshot = String(
+      const rawCustomerPhoneSnapshot = String(
         customerForSnapshot?.fullNumber ||
         customerForSnapshot?.phone ||
         ""
       ).trim();
+      const normalizedCustomerPhone =
+        normalizeBillingCustomerMobile(customerForSnapshot?.fullNumber) ||
+        normalizeBillingCustomerMobile(customerForSnapshot?.phone);
+      const customerPhoneSnapshot = normalizedCustomerPhone || rawCustomerPhoneSnapshot;
       const customerNameSnapshot = isWalkIn
         ? ""
         : await getVendorCustomerNameSnapshot({
@@ -2718,20 +2759,45 @@ exports.completeBillingSession = async (req, res) => {
       if (gstInvoiceSnapshot) {
         finalPaidAmount = gstInvoiceSnapshot.totals.customerPayablePaise / 100;
       }
-      const paymentAllocation = isPrepaidPayment
+      if (isPrepaidPayment && amountReceivedPaise !== undefined) {
+        const error = new Error("Partial payments are not supported for prepaid settlement");
+        error.statusCode = 400;
+        error.code = "prepaid_partial_payment_not_supported";
+        error.publicMessage = error.message;
+        throw error;
+      }
+      const settlement = isPrepaidPayment
+        ? buildInitialSettlement({ payablePaise: 0, receivedPaise: 0, now: completedAt })
+        : buildInitialSettlement({
+            payablePaise: moneyToPaise(finalPaidAmount),
+            receivedPaise: amountReceivedPaise === undefined
+              ? moneyToPaise(finalPaidAmount)
+              : amountReceivedPaise,
+            paymentMode,
+            paymentBreakdown,
+            now: completedAt,
+          });
+      if (!isPrepaidPayment && settlement.outstandingPaise > 0 && !normalizedCustomerPhone) {
+        const error = new Error("Valid customer mobile number is required for partial payment or pay later");
+        error.statusCode = 400;
+        error.code = "partial_payment_customer_mobile_required";
+        error.publicMessage = error.message;
+        throw error;
+      }
+      const effectivePaymentAllocation = isPrepaidPayment
         ? {
             paymentMode: String(paymentMode).trim().toUpperCase(),
             paymentBreakdown: { cashAmountPaise: 0, onlineAmountPaise: 0 },
             finalPayablePaise: moneyToPaise(finalPaidAmount),
           }
-        : buildPaymentAllocation({ finalPaidAmount, paymentMode, paymentBreakdown });
+        : settlement.initialPayment;
       const prepaidSettlementSnapshot = isPrepaidPayment
         ? await consumePrepaidAuthorization({
             authorizationId: prepaidAuthorizationId,
-            paymentMode: paymentAllocation.paymentMode,
+            paymentMode: effectivePaymentAllocation.paymentMode,
             billing,
             cartItems: authoritativeFinancials.cartItems,
-            finalPayablePaise: paymentAllocation.finalPayablePaise,
+            finalPayablePaise: effectivePaymentAllocation.finalPayablePaise,
             operationalServiceValuePaise: moneyToPaise(authoritativeFinancials.totalAmount),
             session,
             now: completedAt,
@@ -2748,8 +2814,18 @@ exports.completeBillingSession = async (req, res) => {
         status: "COMPLETED",
         completedAt,
         ...(req.billingOperator ? { billedBy: req.billingOperator } : {}),
-        paymentMode: paymentAllocation.paymentMode,
-        paymentBreakdown: paymentAllocation.paymentBreakdown,
+        ...(effectivePaymentAllocation
+          ? {
+              paymentMode: effectivePaymentAllocation.paymentMode,
+              paymentBreakdown: effectivePaymentAllocation.paymentBreakdown,
+            }
+          : {}),
+        paymentTrackingVersion: settlement.paymentTrackingVersion,
+        payablePaise: settlement.payablePaise,
+        receivedPaise: settlement.receivedPaise,
+        outstandingPaise: settlement.outstandingPaise,
+        paymentStatus: settlement.paymentStatus,
+        latestPaymentAt: settlement.latestPaymentAt,
         totalAmount: gstInvoiceSnapshot
           ? gstInvoiceSnapshot.totals.invoiceTotalPaise / 100
           : authoritativeFinancials.totalAmount,
@@ -2781,6 +2857,16 @@ exports.completeBillingSession = async (req, res) => {
         error.statusCode = 400;
         error.publicMessage = "Billing already completed or locked";
         throw error;
+      }
+
+      if (!isPrepaidPayment && settlement.initialPayment) {
+        await createInitialBillingPayment({
+          vendorId: billing.vendorId,
+          billingSessionId: billing._id,
+          settlement,
+          collectedBy: req.billingOperator,
+          collectedAt: completedAt,
+        }, { session });
       }
 
       if (inventoryConsumptionSnapshot) {
@@ -2834,8 +2920,8 @@ exports.completeBillingSession = async (req, res) => {
 
       billing.status = "COMPLETED";
       billing.completedAt = completedAt;
-      billing.paymentMode = paymentAllocation.paymentMode;
-      billing.paymentBreakdown = paymentAllocation.paymentBreakdown;
+      billing.paymentMode = effectivePaymentAllocation?.paymentMode;
+      billing.paymentBreakdown = effectivePaymentAllocation?.paymentBreakdown;
       billing.totalAmount = billingUpdate.totalAmount;
       billing.grossAmount = billingUpdate.grossAmount;
       billing.discountAmount = billingUpdate.discountAmount;
@@ -2878,10 +2964,12 @@ exports.completeBillingSession = async (req, res) => {
         redeemedPoints: effectiveRedeemPoints,
         redeemValue: effectiveRedeemPoints,
         finalPaidAmount: isPrepaidPayment ? 0 : finalPaidAmount,
-        paymentMode: paymentAllocation.paymentMode,
-        paymentBreakdown: paymentAllocation.paymentBreakdown,
+        paymentMode: effectivePaymentAllocation?.paymentMode,
+        paymentBreakdown: effectivePaymentAllocation?.paymentBreakdown,
         ...(prepaidSettlementSnapshot ? { prepaidSettlementSnapshot } : {}),
-        paymentStatus: isPrepaidPayment ? "PREPAID_PAID" : "OFFLINE_PAID",
+        paymentStatus: isPrepaidPayment
+          ? "PREPAID_PAID"
+          : settlement.paymentStatus === "PAID" ? "OFFLINE_PAID" : settlement.paymentStatus,
         billingSource: isPrepaidPayment ? "PREPAID_WALLET" : "POS_OFFLINE",
         status: "COMPLETED",
         recordMode: isGstTestInvoice ? "GST_TEST" : "NORMAL",
@@ -2948,10 +3036,11 @@ exports.completeBillingSession = async (req, res) => {
         closed,
         isWalkIn,
         transaction,
+        settlement,
       };
     });
 
-    const { billing, closed, isWalkIn, transaction } = completionResult;
+    const { billing, closed, isWalkIn, transaction, settlement } = completionResult;
     let inventoryDeduction = closed.inventoryConsumptionSnapshot?.deductionStatus || "SKIPPED";
     if (closed.inventoryConsumptionSnapshot?.deductionStatus === "PENDING") {
       try {
@@ -2997,6 +3086,13 @@ exports.completeBillingSession = async (req, res) => {
       type: isWalkIn ? "WALK_IN" : "CUSTOMER",
       message: isWalkIn ? "Walk-in bill generated" : "Bill generated",
       transaction,
+      settlement: {
+        payablePaise: settlement.payablePaise,
+        receivedPaise: settlement.receivedPaise,
+        outstandingPaise: settlement.outstandingPaise,
+        paymentStatus: settlement.paymentStatus,
+        latestPaymentAt: settlement.latestPaymentAt,
+      },
       inventoryDeduction: { status: inventoryDeduction },
       ...(gstInvoice ? { gstInvoice } : {}),
       ...(whatsapp ? { whatsapp } : {}),

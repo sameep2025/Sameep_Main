@@ -5,6 +5,7 @@ const test = require("node:test");
 const mongoose = require("mongoose");
 
 const BillingSession = require("../models/BillingSession");
+const BillingPayment = require("../models/BillingPayment");
 const Customer = require("../models/Customer");
 const CustomerMembership = require("../models/CustomerMembership");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
@@ -638,6 +639,7 @@ test(
 
 test("vendor revenue bill summary aggregates all completed bills beyond drilldown limit", async () => {
   const originalAggregate = BillingSession.aggregate;
+  const originalPaymentAggregate = BillingPayment.aggregate;
   const originalMembershipAggregate = CustomerMembership.aggregate;
   const originalReadyState = mongoose.connection.readyState;
   const aggregatePipelines = [];
@@ -649,6 +651,17 @@ test("vendor revenue bill summary aggregates all completed bills beyond drilldow
 
   BillingSession.aggregate = async (pipeline) => {
     aggregatePipelines.push(pipeline);
+    if (pipeline[0]?.$match?.paymentTrackingVersion?.$ne === 1) {
+      return [{
+        billCollectionsPaise: completedBillCount * netCollectedPerBill * 100,
+        upiCollectionsPaise: onlineBills * netCollectedPerBill * 100,
+        cashCollectionsPaise: cashBills * netCollectedPerBill * 100,
+        notRecordedCollectionsPaise: notRecordedBills * netCollectedPerBill * 100,
+      }];
+    }
+    if (pipeline[0]?.$match?.paymentTrackingVersion === 1 || pipeline[0]?.$match?.status?.$in) {
+      return [];
+    }
     return [
       {
         billValue: completedBillCount * 1000,
@@ -665,6 +678,7 @@ test("vendor revenue bill summary aggregates all completed bills beyond drilldow
       },
     ];
   };
+  BillingPayment.aggregate = async () => [];
   CustomerMembership.aggregate = async () => [];
   mongoose.connection.readyState = 1;
 
@@ -700,6 +714,7 @@ test("vendor revenue bill summary aggregates all completed bills beyond drilldow
     assert.equal(JSON.stringify(pipeline).includes("$limit"), false);
   } finally {
     BillingSession.aggregate = originalAggregate;
+    BillingPayment.aggregate = originalPaymentAggregate;
     CustomerMembership.aggregate = originalMembershipAggregate;
     mongoose.connection.readyState = originalReadyState;
   }
@@ -707,12 +722,22 @@ test("vendor revenue bill summary aggregates all completed bills beyond drilldow
 
 test("historical month bill summary does not truncate beyond 250 bills", async () => {
   const originalAggregate = BillingSession.aggregate;
+  const originalPaymentAggregate = BillingPayment.aggregate;
   const originalMembershipAggregate = CustomerMembership.aggregate;
   const originalReadyState = mongoose.connection.readyState;
   const completedBillCount = 300;
 
-  BillingSession.aggregate = async () => [
-    {
+  BillingSession.aggregate = async (pipeline) => {
+    if (pipeline[0]?.$match?.paymentTrackingVersion?.$ne === 1) {
+      return [{
+        billCollectionsPaise: completedBillCount * 500 * 100,
+        upiCollectionsPaise: completedBillCount * 500 * 100,
+      }];
+    }
+    if (pipeline[0]?.$match?.paymentTrackingVersion === 1 || pipeline[0]?.$match?.status?.$in) {
+      return [];
+    }
+    return [{
       billValue: completedBillCount * 500,
       netBillValue: completedBillCount * 500,
       discountsGiven: 0,
@@ -724,8 +749,9 @@ test("historical month bill summary does not truncate beyond 250 bills", async (
       pointsDistributed: completedBillCount * 2,
       totalBills: completedBillCount,
       orders: completedBillCount,
-    },
-  ];
+    }];
+  };
+  BillingPayment.aggregate = async () => [];
   CustomerMembership.aggregate = async () => [];
   mongoose.connection.readyState = 1;
 
@@ -742,6 +768,7 @@ test("historical month bill summary does not truncate beyond 250 bills", async (
     assert.equal(res.payload.data.pointsDistributed, 600);
   } finally {
     BillingSession.aggregate = originalAggregate;
+    BillingPayment.aggregate = originalPaymentAggregate;
     CustomerMembership.aggregate = originalMembershipAggregate;
     mongoose.connection.readyState = originalReadyState;
   }

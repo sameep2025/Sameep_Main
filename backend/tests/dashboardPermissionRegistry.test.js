@@ -96,3 +96,28 @@ test("Quick Billing grants only its required inventory and GST support operation
     assert.equal(resolveStaffPermission(req, ["quick-billing"]).permissionId, "");
   }
 });
+
+test("outstanding collection APIs require Quick Billing rather than Revenue access", () => {
+  const operations = [
+    requestFor("/api/billing/outstanding?vendorId=v1"),
+    requestFor("/api/billing/690000000000000000000001/settlement"),
+    requestFor("/api/billing/690000000000000000000001/payments", "POST"),
+  ];
+  for (const req of operations) {
+    assert.equal(resolveStaffPermission(req, ["quick-billing"]).permissionId, "quick-billing");
+    assert.equal(resolveStaffPermission(req, ["revenues"]).permissionId, "");
+  }
+});
+
+test("Revenue access can read dashboard collection summaries without granting collection APIs", () => {
+  for (const path of [
+    "/api/vendor/dashboard/summary?vendorId=v1",
+    "/api/vendor/dashboard/daily-trend?vendorId=v1&month=2026-12",
+  ]) {
+    assert.equal(resolveStaffPermission(requestFor(path), ["revenues"]).permissionId, "revenues");
+  }
+  assert.equal(
+    resolveStaffPermission(requestFor("/api/billing/outstanding?vendorId=v1"), ["revenues"]).permissionId,
+    ""
+  );
+});

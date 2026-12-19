@@ -7,6 +7,7 @@ import StaffPerformanceList from "./StaffPerformanceList";
 import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary from "./PrepaidRevenueSummary";
+import CancelledBills from "./CancelledBills";
 import {
   createCompleteStylistReconciliation,
   normalizeStylistPerformanceResponse,
@@ -135,9 +136,12 @@ function createEmptyRevenueSummary() {
   return {
     totalBills: 0,
     billValue: 0,
+    salesRevenue: 0,
     discountsGiven: 0,
     rewardsRedeemed: 0,
     netCollected: 0,
+    paymentCollections: 0,
+    totalOutstanding: 0,
     onlineCollected: 0,
     cashCollected: 0,
     cardCollected: 0,
@@ -152,9 +156,12 @@ function normalizeRevenueSummary(source) {
   return {
     totalBills: getNumber(summary.totalBills),
     billValue: getNumber(summary.billValue),
+    salesRevenue: getNumber(summary.salesRevenue ?? summary.netBillValue),
     discountsGiven: getNumber(summary.discountsGiven),
     rewardsRedeemed: getNumber(summary.rewardsRedeemed),
-    netCollected: getNumber(summary.netCollected),
+    paymentCollections: getNumber(summary.paymentCollections ?? summary.netCollected),
+    netCollected: getNumber(summary.paymentCollections ?? summary.netCollected),
+    totalOutstanding: getNumber(summary.totalOutstanding),
     onlineCollected: getNumber(summary.onlineCollected),
     cashCollected: getNumber(summary.cashCollected),
     cardCollected: getNumber(summary.cardCollected),
@@ -341,6 +348,14 @@ function TodayRevenue({
     }));
   };
 
+  const reportingRange = getIstTodayRange();
+  const todayLabel = new Date().toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+
   return (
     <div className={`today-revenue-page ${embedded ? "today-revenue-page-embedded" : ""}`}>
       <RevenueSnapshot
@@ -365,13 +380,25 @@ function TodayRevenue({
             </button>
           ) : null}
           <div>
-            <div className="today-revenue-title">
-              Today&apos;s Revenue
-            </div>
+            <div className="today-revenue-title">Today&apos;s Revenue — {todayLabel}</div>
             <div className="today-revenue-subtitle">
               Today&apos;s billing summary and bill-wise revenue details.
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {embedded ? (
+        <div className="revenue-context-header">
+          <div>
+            <div className="today-revenue-title">Today&apos;s Revenue — {todayLabel}</div>
+            <div className="today-revenue-subtitle">Sales revenue, collections and bill activity for today.</div>
+          </div>
+          {activeSection === "revenue" ? (
+            <button type="button" className="revenue-snapshot-trigger" onClick={() => setShowSnapshot(true)}>
+              Revenue Snapshot
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -392,6 +419,13 @@ function TodayRevenue({
             {hrPerformanceTitle}
           </button>
         ) : null}
+        <button
+          type="button"
+          className={`today-revenue-tab ${activeSection === "cancelled" ? "active" : ""}`}
+          onClick={() => setActiveSection("cancelled")}
+        >
+          Cancelled Bills
+        </button>
       </div>
 
       {activeSection === "revenue" ? (
@@ -402,22 +436,13 @@ function TodayRevenue({
         ) : (
           <>
             <div className="today-revenue-section-title">Revenue</div>
-            <div className="revenue-snapshot-trigger-row">
-              <button
-                type="button"
-                className="revenue-snapshot-trigger"
-                onClick={() => setShowSnapshot(true)}
-              >
-                Revenue Snapshot
-              </button>
-            </div>
-
             <div className="today-revenue-summary-grid">
               {[
-                { label: "Bill Value", value: currencyFmt.format(summary.billValue || 0) },
+                { label: "Sales Revenue", value: currencyFmt.format(summary.salesRevenue || 0) },
                 { label: "Discounts Given", value: currencyFmt.format(summary.discountsGiven || 0) },
                 { label: "Rewards Redeemed", value: currencyFmt.format(summary.rewardsRedeemed || 0) },
-                { label: "Net Collected", value: currencyFmt.format(summary.netCollected || 0) },
+                { label: "Payment Collections", value: currencyFmt.format(summary.paymentCollections || 0) },
+                { label: "Total Outstanding · All dates", value: currencyFmt.format(summary.totalOutstanding || 0) },
                 { label: "Total Bills", value: summary.totalBills },
               ].map((card) => (
                 <div key={card.label} className="today-revenue-summary-card">
@@ -432,7 +457,7 @@ function TodayRevenue({
             <div className="today-revenue-payment-breakdown">
               <div className="today-revenue-payment-title">Payment Breakdown</div>
               <div className="today-revenue-payment-row">
-                <span>Online</span>
+                <span>UPI / Online</span>
                 <strong>{currencyFmt.format(summary.onlineCollected || 0)}</strong>
               </div>
               <div className="today-revenue-payment-row">
@@ -568,6 +593,13 @@ function TodayRevenue({
             )}
           </>
         )
+      ) : activeSection === "cancelled" ? (
+        <CancelledBills
+          vendorId={vendorId}
+          from={reportingRange.from}
+          to={reportingRange.to}
+          periodLabel={todayLabel}
+        />
       ) : hrEnabled ? (
         loadingStylists ? (
           <div className="today-revenue-loading">

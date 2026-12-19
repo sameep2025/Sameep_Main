@@ -41,9 +41,10 @@ function normalizeSummary(source) {
   const summary = source || {};
   return {
     billValue: getNumber(summary.billValue),
+    salesRevenue: getNumber(summary.salesRevenue ?? summary.netBillValue ?? summary.billValue),
     discountsGiven: getNumber(summary.discountsGiven),
     rewardsRedeemed: getNumber(summary.rewardsRedeemed),
-    netCollected: getNumber(summary.netCollected),
+    netCollected: getNumber(summary.paymentCollections ?? summary.netCollected),
     totalBills: getNumber(summary.totalBills ?? summary.totalOrders),
     onlineCollected: getNumber(summary.onlineCollected),
     cashCollected: getNumber(summary.cashCollected),
@@ -143,7 +144,7 @@ function renderSnapshotToPngBlob({
   heroGradient.addColorStop(0, "rgba(230,195,122,0.24)");
   heroGradient.addColorStop(1, "rgba(255,255,255,0.04)");
   drawCard(context, 64, y, width - 128, 162, 32, heroGradient, "rgba(230,195,122,0.38)");
-  drawText(context, "NET COLLECTED", 96, y + 30, {
+  drawText(context, "PAYMENT COLLECTIONS", 96, y + 30, {
     size: 20,
     weight: 900,
     color: "rgba(248,241,220,0.68)",
@@ -169,7 +170,7 @@ function renderSnapshotToPngBlob({
   y += 190;
   const averageBill = data.totalBills > 0 ? data.netCollected / data.totalBills : 0;
   const metricCards = [
-    ["Bill Value", currencyFmt.format(data.billValue)],
+    ["Sales Revenue", currencyFmt.format(data.salesRevenue)],
     ["Discounts Given", currencyFmt.format(data.discountsGiven)],
     ["Rewards Redeemed", currencyFmt.format(data.rewardsRedeemed)],
     ["Avg. Collected / Bill", currencyFmt.format(averageBill)],
@@ -203,7 +204,7 @@ function renderSnapshotToPngBlob({
 
   const paymentTotal = data.onlineCollected + data.cashCollected + data.cardCollected + data.notRecordedCollected;
   const payments = [
-    ["Online", data.onlineCollected],
+    ["UPI / Online", data.onlineCollected],
     ["Cash", data.cashCollected],
     ["Card", data.cardCollected],
     ["Not Recorded", data.notRecordedCollected],
@@ -309,7 +310,7 @@ export default function RevenueSnapshot({
   const averageBill = data.totalBills > 0 ? data.netCollected / data.totalBills : 0;
   const paymentTotal = data.onlineCollected + data.cashCollected + data.cardCollected + data.notRecordedCollected;
   const metrics = [
-    { label: "Bill Value", value: currencyFmt.format(data.billValue) },
+    { label: "Sales Revenue", value: currencyFmt.format(data.salesRevenue) },
     { label: "Discounts Given", value: currencyFmt.format(data.discountsGiven) },
     { label: "Rewards Redeemed", value: currencyFmt.format(data.rewardsRedeemed) },
     { label: "Avg. Collected / Bill", value: currencyFmt.format(averageBill) },
@@ -430,7 +431,7 @@ export default function RevenueSnapshot({
 
           <div className="revenue-snapshot-hero">
             <div>
-              <span>Net Collected</span>
+              <span>Payment Collections</span>
               <strong>{currencyFmt.format(data.netCollected)}</strong>
             </div>
             <div className="revenue-snapshot-bill-count">
@@ -452,7 +453,7 @@ export default function RevenueSnapshot({
             <div className="revenue-snapshot-section-title">Payment Breakdown</div>
             <div className="revenue-snapshot-breakdown-grid">
               <div className="revenue-snapshot-breakdown-cell">
-                <span>Online</span>
+                <span>UPI / Online</span>
                 <strong>{currencyFmt.format(data.onlineCollected)}</strong>
                 <small>{formatPercent(data.onlineCollected, paymentTotal)}</small>
               </div>

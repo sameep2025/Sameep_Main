@@ -560,6 +560,53 @@ async function processYnotEnquiryDeliveryStatuses(item, dependencies = {}) {
   return results;
 }
 
+async function processAppointmentConfirmationDeliveryStatuses(item, dependencies = {}) {
+  const EnquiryModel = dependencies.AppointmentEnquiryModel || dependencies.EnquiryModel || Enquiry;
+  const senderPhoneNumberId = String(item?.phoneNumberId || "").trim();
+  if (!senderPhoneNumberId) return [];
+  const statuses = Array.isArray(item?.value?.statuses) ? item.value.statuses : [];
+  const results = [];
+  for (const statusEvent of statuses) {
+    const metaMessageId = sanitizeWebhookLogValue(statusEvent?.id, 256);
+    const status = mapMarketingTestDeliveryStatus(statusEvent?.status);
+    if (!metaMessageId || !status) continue;
+    const error = Array.isArray(statusEvent?.errors) ? statusEvent.errors[0] : null;
+    const allowedCurrentStatuses = {
+      SENT: ["UNKNOWN", "ACCEPTED", "SENT"],
+      DELIVERED: ["UNKNOWN", "ACCEPTED", "SENT", "DELIVERED"],
+      READ: ["UNKNOWN", "ACCEPTED", "SENT", "DELIVERED", "READ"],
+      FAILED: ["UNKNOWN", "ACCEPTED", "SENT", "FAILED"],
+    }[status];
+    const now = new Date();
+    const set = {
+      "meta.appointmentConfirmationWhatsappStatus": status === "FAILED" ? "failed" : "sent",
+      "meta.appointmentConfirmationWhatsappDeliveryStatus": status,
+      "meta.appointmentConfirmationWhatsappLastStatusAt": now,
+      "meta.appointmentConfirmationWhatsappOutcomeUnknown": false,
+      "meta.appointmentConfirmationWhatsappErrorCode": status === "FAILED"
+        ? sanitizeWebhookLogValue(error?.code, 80)
+        : "",
+      "meta.appointmentConfirmationWhatsappError": status === "FAILED"
+        ? sanitizeWebhookLogValue(error?.title || error?.message, 240)
+        : "",
+    };
+    if (status === "SENT") set["meta.appointmentConfirmationWhatsappSentAt"] = now;
+    if (status === "DELIVERED") set["meta.appointmentConfirmationWhatsappDeliveredAt"] = now;
+    if (status === "READ") set["meta.appointmentConfirmationWhatsappReadAt"] = now;
+    if (status === "FAILED") set["meta.appointmentConfirmationWhatsappFailedAt"] = now;
+    const result = await EnquiryModel.updateOne(
+      {
+        "meta.appointmentConfirmationWhatsappSenderPhoneNumberId": senderPhoneNumberId,
+        "meta.appointmentConfirmationWhatsappMessageId": metaMessageId,
+        "meta.appointmentConfirmationWhatsappDeliveryStatus": { $in: allowedCurrentStatuses },
+      },
+      { $set: set }
+    );
+    results.push({ metaMessageId, status, updated: result?.matchedCount === 1 });
+  }
+  return results;
+}
+
 async function processMetaWhatsappWebhook(payload, options = {}) {
   const metadata = extractWebhookMetadata(payload);
   const logger = options.logger || console;
@@ -568,6 +615,7 @@ async function processMetaWhatsappWebhook(payload, options = {}) {
   const marketing = [];
   const billing = [];
   const enquiries = [];
+  const appointments = [];
 
   for (const item of metadata) {
     if (item.field === MARKETING_TEMPLATE_STATUS_FIELD) {
@@ -595,6 +643,7 @@ async function processMetaWhatsappWebhook(payload, options = {}) {
 
     let billingUpdates = [];
     let enquiryUpdates = [];
+    let appointmentUpdates = [];
     if (options.signatureVerified === true) {
       try {
         billingUpdates = await processYnotBillingDeliveryStatuses(item, options);
@@ -612,6 +661,14 @@ async function processMetaWhatsappWebhook(payload, options = {}) {
           code: sanitizeWebhookLogValue(error?.code || "enquiry_status_update_failed", 80),
         });
       }
+      try {
+        appointmentUpdates = await processAppointmentConfirmationDeliveryStatuses(item, options);
+        appointments.push(...appointmentUpdates);
+      } catch (error) {
+        logger.warn("Appointment confirmation delivery status update failed", {
+          code: sanitizeWebhookLogValue(error?.code || "appointment_status_update_failed", 80),
+        });
+      }
     }
 
     const vendorMatch = await findStandardVendor({
@@ -621,7 +678,8 @@ async function processMetaWhatsappWebhook(payload, options = {}) {
     if (!vendorMatch) {
       if (
         !billingUpdates.some((entry) => entry.updated) &&
-        !enquiryUpdates.some((entry) => entry.updated)
+        !enquiryUpdates.some((entry) => entry.updated) &&
+        !appointmentUpdates.some((entry) => entry.updated)
       ) {
         logger.warn("Meta WhatsApp webhook has no vendor match", {
           wabaId: item.wabaId,
@@ -657,7 +715,7 @@ async function processMetaWhatsappWebhook(payload, options = {}) {
     }
   }
 
-  return { processed: metadata.length, coexistence: results, marketing, billing, enquiries };
+  return { processed: metadata.length, coexistence: results, marketing, billing, enquiries, appointments };
 }
 
 module.exports = {
@@ -674,6 +732,7 @@ module.exports = {
   processMarketingTemplateStatusUpdate,
   processMarketingCampaignDeliveryStatuses,
   processMarketingTestDeliveryStatuses,
+  processAppointmentConfirmationDeliveryStatuses,
   processYnotBillingDeliveryStatuses,
   processYnotEnquiryDeliveryStatuses,
   recordCoexistenceEvent,

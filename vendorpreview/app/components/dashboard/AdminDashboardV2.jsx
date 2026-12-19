@@ -301,10 +301,10 @@ export default function AdminDashboardV2({
           </section>
         ) : null}
 
-        {permissionsLoaded && overviewAllowed ? <section className="admin-v2-primary-card" aria-label="Today's net collected">
+        {permissionsLoaded && overviewAllowed ? <section className="admin-v2-primary-card" aria-label="Today's payment collections">
           <div className="admin-v2-primary-icon"><LuIndianRupee aria-hidden="true" /></div>
           <div>
-            <span>Today&apos;s Net Collected</span>
+            <span>Today&apos;s Payment Collections</span>
             <strong>{visibleSummaryStatus === "loading" ? "Loading..." : formatMetric(todayNetCollected, (value) => currency.format(value))}</strong>
             <Comparison
               today={todayNetCollected}
@@ -322,7 +322,7 @@ export default function AdminDashboardV2({
         {permissionsLoaded && overviewAllowed ? <section className="admin-v2-kpi-grid" aria-label="Dashboard metrics">
           <article><LuReceiptText aria-hidden="true" /><span>Today&apos;s Bills</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(todayBills)}</strong></article>
           <article><LuCalendarDays aria-hidden="true" /><span>Today&apos;s Appointments</span><strong>{visibleAppointmentsStatus === "loading" ? "..." : formatMetric(appointments)}</strong>{visibleAppointmentsStatus === "error" ? <button type="button" onClick={() => setAppointmentsRetry((value) => value + 1)}>Retry</button> : null}</article>
-          <article><LuTrendingUp aria-hidden="true" /><span>Current Month</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(monthNetCollected, (value) => currency.format(value))}</strong></article>
+          <article><LuTrendingUp aria-hidden="true" /><span>Month Payment Collections</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(monthNetCollected, (value) => currency.format(value))}</strong></article>
           <article><LuIndianRupee aria-hidden="true" /><span>Average Bill Value</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(averageBillValue, (value) => currency.format(value))}</strong></article>
         </section> : null}
 
@@ -334,7 +334,7 @@ export default function AdminDashboardV2({
 
         {permissionsLoaded && overviewAllowed ? <section className="admin-v2-panel admin-v2-trend-panel">
           <div className="admin-v2-section-heading">
-            <div><span>Revenue trend</span><h2>Last Seven Days Net Collected</h2></div>
+            <div><span>Collection trend</span><h2>Last Seven Days Payment Collections</h2></div>
             {visibleTrendStatus === "error" ? <button type="button" className="admin-v2-retry" onClick={() => setTrendRetry((value) => value + 1)}><LuRefreshCw aria-hidden="true" /> Retry</button> : null}
           </div>
           {visibleTrendStatus === "loading" ? <p className="admin-v2-panel-state">Loading revenue trend...</p> : null}
@@ -345,7 +345,7 @@ export default function AdminDashboardV2({
               points={trend}
               selectedKey={selectedTrendDate}
               onSelect={setSelectedTrendDate}
-              ariaLabel="Last seven days net collected"
+              ariaLabel="Last seven days payment collections"
               defaultType="line"
             />
           ) : null}

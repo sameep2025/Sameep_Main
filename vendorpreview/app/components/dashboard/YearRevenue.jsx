@@ -7,6 +7,7 @@ import StaffPerformanceList from "./StaffPerformanceList";
 import RetailSalesPerformance from "./RetailSalesPerformance";
 import StylistReconciliationWarning from "./StylistReconciliationWarning";
 import PrepaidRevenueSummary, { addPrepaidReporting } from "./PrepaidRevenueSummary";
+import CancelledBills from "./CancelledBills";
 import {
   createCompleteStylistReconciliation,
   normalizeStylistPerformanceResponse,
@@ -35,7 +36,7 @@ function getNumber(value, fallback = 0) {
 }
 
 function getMonthlyCardNetCollected(month) {
-  return getNumber(month?.netCollected);
+  return getNumber(month?.paymentCollections ?? month?.netCollected);
 }
 
 function getRollingSnapshotFileName() {
@@ -57,6 +58,7 @@ export default function YearRevenue({
   const [summary, setSummary] = useState(null);
   const [months, setMonths] = useState([]);
   const [selectedMonthKey, setSelectedMonthKey] = useState("");
+  const [cancelledMonthSelected, setCancelledMonthSelected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stylists, setStylists] = useState([]);
   const [retailSales, setRetailSales] = useState([]);
@@ -77,6 +79,7 @@ export default function YearRevenue({
       setSummary(null);
       setMonths([]);
       setSelectedMonthKey("");
+      setCancelledMonthSelected(false);
       setLoading(false);
       setStylists([]);
       setRetailSales([]);
@@ -248,7 +251,7 @@ export default function YearRevenue({
       0
     );
     const netCollected = months.reduce(
-      (acc, month) => acc + getNumber(month?.netCollected),
+      (acc, month) => acc + getNumber(month?.paymentCollections ?? month?.netCollected),
       0
     );
     const onlineCollected = months.reduce(
@@ -281,9 +284,15 @@ export default function YearRevenue({
 
     return {
       billValue: monthlyBillValue || summaryRevenue,
+      salesRevenue: months.reduce(
+        (acc, month) => acc + getNumber(month?.salesRevenue ?? month?.netBillValue ?? month?.revenue),
+        0
+      ),
       discountsGiven,
       rewardsRedeemed,
       netCollected,
+      paymentCollections: netCollected,
+      totalOutstanding: getNumber(summary?.totalOutstanding),
       onlineCollected,
       cashCollected,
       cardCollected,
@@ -324,6 +333,17 @@ export default function YearRevenue({
 
     return "Rolling 12-month period";
   }, [months]);
+  const cancelledRange = cancelledMonthSelected && selectedMonth
+    ? {
+        from: selectedMonth.startDate,
+        to: selectedMonth.endDate,
+        label: `Monthly Revenue — ${selectedMonthLabel}`,
+      }
+    : {
+        from: months[0]?.startDate,
+        to: months[months.length - 1]?.endDate,
+        label: `Last 12 Months — ${rollingPeriodLabel}`,
+      };
   return (
     <section className="revenue-panel">
       <RevenueSnapshot
@@ -334,9 +354,12 @@ export default function YearRevenue({
         periodLabel={rollingPeriodLabel}
         summary={{
           billValue: totals.billValue,
+          salesRevenue: totals.salesRevenue,
           discountsGiven: totals.discountsGiven,
           rewardsRedeemed: totals.rewardsRedeemed,
           netCollected: totals.netCollected,
+          paymentCollections: totals.paymentCollections,
+          totalOutstanding: totals.totalOutstanding,
           totalBills: totals.totalOrders,
           onlineCollected: totals.onlineCollected,
           cashCollected: totals.cashCollected,
@@ -347,11 +370,18 @@ export default function YearRevenue({
         fileName={getRollingSnapshotFileName()}
       />
 
-      <div className="revenue-panel-header">
-        <div className="revenue-panel-title">Last 12 Months Revenue</div>
-        <div className="revenue-panel-subtitle">
-          Rolling 12-month revenue with month-by-month performance.
+      <div className="revenue-panel-header revenue-context-header">
+        <div>
+          <div className="revenue-panel-title">Last 12 Months Revenue</div>
+          <div className="revenue-panel-subtitle">
+            {rollingPeriodLabel}
+          </div>
         </div>
+        {activeSection === "revenue" ? (
+          <button type="button" className="revenue-snapshot-trigger" onClick={() => setShowSnapshot(true)}>
+            Revenue Snapshot
+          </button>
+        ) : null}
       </div>
       <div className="revenue-panel-tabs">
         <button
@@ -370,6 +400,13 @@ export default function YearRevenue({
             {hrPerformanceTitle}
           </button>
         ) : null}
+        <button
+          type="button"
+          className={`revenue-panel-tab ${activeSection === "cancelled" ? "active" : ""}`}
+          onClick={() => setActiveSection("cancelled")}
+        >
+          Cancelled Bills
+        </button>
       </div>
 
       {activeSection === "revenue" ? (
@@ -377,21 +414,11 @@ export default function YearRevenue({
           <div className="revenue-panel-loading">Loading last 12 months revenue...</div>
         ) : (
           <>
-            <div className="revenue-snapshot-trigger-row">
-              <button
-                type="button"
-                className="revenue-snapshot-trigger"
-                onClick={() => setShowSnapshot(true)}
-              >
-                Revenue Snapshot
-              </button>
-            </div>
-
             <div className="revenue-panel-stat-grid">
               <div className="revenue-panel-stat-card">
-                <div className="revenue-panel-stat-label">Gross Bill Value</div>
+                <div className="revenue-panel-stat-label">Sales Revenue</div>
                 <div className="revenue-panel-stat-value">
-                  {currencyFmt.format(totals.billValue || 0)}
+                  {currencyFmt.format(totals.salesRevenue || 0)}
                 </div>
               </div>
               <div className="revenue-panel-stat-card">
@@ -407,9 +434,15 @@ export default function YearRevenue({
                 </div>
               </div>
               <div className="revenue-panel-stat-card">
-                <div className="revenue-panel-stat-label">Net Collected</div>
+                <div className="revenue-panel-stat-label">Payment Collections</div>
                 <div className="revenue-panel-stat-value">
                   {currencyFmt.format(totals.netCollected || 0)}
+                </div>
+              </div>
+              <div className="revenue-panel-stat-card">
+                <div className="revenue-panel-stat-label">Total Outstanding · All dates</div>
+                <div className="revenue-panel-stat-value">
+                  {currencyFmt.format(totals.totalOutstanding || 0)}
                 </div>
               </div>
               <div className="revenue-panel-stat-card">
@@ -433,7 +466,7 @@ export default function YearRevenue({
             <div className="revenue-panel-payment-breakdown">
               <div className="revenue-panel-payment-title">Payment Breakdown</div>
               <div className="revenue-panel-payment-row">
-                <span>Online</span>
+                <span>UPI / Online</span>
                 <strong>{currencyFmt.format(totals.onlineCollected || 0)}</strong>
               </div>
               <div className="revenue-panel-payment-row">
@@ -465,10 +498,13 @@ export default function YearRevenue({
                 <RevenueTrendChart
                   points={monthlyTrend}
                   selectedKey={selectedMonth?.monthKey || ""}
-                  onSelect={setSelectedMonthKey}
+                  onSelect={(monthKey) => {
+                    setSelectedMonthKey(monthKey);
+                    setCancelledMonthSelected(true);
+                  }}
                   keyField="monthKey"
                   labelField="label"
-                  ariaLabel="Last 12 months net collection"
+                  ariaLabel="Last 12 months payment collections"
                   defaultType="line"
                 />
               )}
@@ -488,6 +524,13 @@ export default function YearRevenue({
             </div>
           </>
         )
+      ) : activeSection === "cancelled" ? (
+        <CancelledBills
+          vendorId={vendorId}
+          from={cancelledRange.from}
+          to={cancelledRange.to}
+          periodLabel={cancelledRange.label}
+        />
       ) : (
         <div className="revenue-panel-section">
           <div className="revenue-panel-section-title">

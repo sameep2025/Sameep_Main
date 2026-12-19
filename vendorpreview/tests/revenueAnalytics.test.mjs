@@ -93,7 +93,7 @@ test("chart toggle keeps period selection in the parent and renders an SVG line 
   assert.match(chart, /onClick=\{\(\) => setChartType\(type\)\}/);
   assert.match(chart, /onClick=\{\(\) => onSelect\(key\)\}/);
   assert.doesNotMatch(chart, /value > 0 \? currencyFmt\.format\(value\) : "₹0"/);
-  assert.match(chart, /Net Collected \{currencyFmt\.format\(selectedValue\)\}/);
+  assert.match(chart, /Payment Collections \{currencyFmt\.format\(selectedValue\)\}/);
 });
 
 test("line point labels use compact INR and omit zero activity", () => {
@@ -124,8 +124,9 @@ test("Month and Year panels use the shared authenticated analytics drilldown", (
   assert.match(analytics, /getVendorAuthHeaders\(vendorId\)/);
   assert.match(analytics, /cursor:\s*pagination\.nextCursor/);
   assert.match(analytics, /limit:\s*String\(PAGE_SIZE\)/);
-  assert.match(analytics, /Gross Bill Value/);
-  assert.match(analytics, /Net Collected/);
+  assert.match(analytics, /Sales Revenue/);
+  assert.match(analytics, /Payment Collections/);
+  assert.match(analytics, />Received \{currencyFmt\.format/);
 });
 
 test("bill reprinting reuses authenticated vendor detail and receipt printing", () => {

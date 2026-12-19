@@ -405,10 +405,12 @@ test("unsigned callbacks do not update enquiry, billing, or campaign records", a
   assert.equal(enquiryUpdates, 0);
   assert.equal(billingUpdates, 0);
   assert.deepEqual(result.enquiries, []);
+  assert.deepEqual(result.appointments, []);
 });
 
 test("signed enquiry callback updates only the matching global enquiry record", async () => {
   let enquiryUpdates = 0;
+  let appointmentUpdates = 0;
   let billingMatches = 0;
   const result = await processMetaWhatsappWebhook({
     object: "whatsapp_business_account",
@@ -432,6 +434,16 @@ test("signed enquiry callback updates only the matching global enquiry record", 
         return { matchedCount: 1 };
       },
     },
+    AppointmentEnquiryModel: {
+      async updateOne(filter) {
+        appointmentUpdates += 1;
+        assert.equal(
+          filter["meta.appointmentConfirmationWhatsappMessageId"],
+          "wamid.enquiry"
+        );
+        return { matchedCount: 0 };
+      },
+    },
     WhatsappBillingDeliveryModel: {
       async updateOne(filter) {
         billingMatches += 1;
@@ -443,9 +455,11 @@ test("signed enquiry callback updates only the matching global enquiry record", 
     logger: { warn() {}, info() {} },
   });
   assert.equal(enquiryUpdates, 1);
+  assert.equal(appointmentUpdates, 1);
   assert.equal(billingMatches, 1);
   assert.equal(result.enquiries[0].updated, true);
   assert.equal(result.billing[0].updated, false);
+  assert.equal(result.appointments[0].updated, false);
   assert.deepEqual(result.marketing, []);
 });
 

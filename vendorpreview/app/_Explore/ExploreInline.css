@@ -18,6 +18,19 @@
   background: var(--menu-bg);
 }
 
+.revenue-dashboard-outstanding-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+@media (max-width: 640px) {
+  .revenue-dashboard-outstanding-row .menu-overlay-outstanding-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
 .menu-overlay-shell::-webkit-scrollbar,
 .menu-cart-panel::-webkit-scrollbar,
 .menu-mobile-cart-sheet::-webkit-scrollbar {
@@ -1557,6 +1570,48 @@
   white-space: nowrap;
 }
 
+.quick-billing-customer-outstanding-alert {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid rgba(245, 217, 122, 0.42);
+  border-radius: 9px;
+  background: rgba(245, 217, 122, 0.1);
+  color: #fff;
+}
+
+.quick-billing-customer-outstanding-alert > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.quick-billing-customer-outstanding-alert strong {
+  color: #f5d97a;
+  font-size: 14px;
+}
+
+.quick-billing-customer-outstanding-alert span {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.quick-billing-customer-outstanding-alert button {
+  min-height: 40px;
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid #f5d97a;
+  border-radius: 8px;
+  background: #f5d97a;
+  color: #17130a;
+  font-weight: 850;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .quick-billing-customer-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1940,6 +1995,16 @@
     grid-column: 1 / -1;
     grid-row: 2;
     justify-content: flex-start;
+  }
+
+  .quick-billing-customer-outstanding-alert {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .quick-billing-customer-outstanding-alert button {
+    width: 100%;
+    min-height: 44px;
   }
 
   .quick-billing-package-shortcut {
@@ -2374,6 +2439,40 @@
   line-height: 1.6;
 }
 
+.revenue-dashboard-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.new-dashboard-card.revenue-dashboard-card {
+  min-width: 0;
+  min-height: 76px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  border-radius: 14px;
+}
+
+.revenue-dashboard-card-icon {
+  flex: 0 0 auto;
+  width: 21px;
+  height: 21px;
+  color: #e6c37a;
+}
+
+.new-dashboard-card-title.revenue-dashboard-card-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+@media (max-width: 1100px) {
+  .revenue-dashboard-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @media (max-width: 768px) {
   .new-dashboard-grid.revenue-dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2383,24 +2482,18 @@
   .new-dashboard-card.revenue-dashboard-card {
     box-sizing: border-box;
     min-width: 0;
-    min-height: 100px;
+    min-height: 70px;
     padding: 12px 10px;
     border-radius: 14px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     justify-content: center;
   }
 
   .new-dashboard-card-title.revenue-dashboard-card-title {
-    margin-bottom: 5px;
+    margin-bottom: 0;
     font-size: 15px;
     line-height: 1.25;
-    overflow-wrap: anywhere;
-  }
-
-  .new-dashboard-card-desc.revenue-dashboard-card-desc {
-    font-size: 12px;
-    line-height: 1.3;
     overflow-wrap: anywhere;
   }
 
@@ -2924,6 +3017,55 @@
 
 .quick-billing-payment-payable strong::before {
   content: "₹";
+}
+
+.quick-billing-partial-payment {
+  margin-bottom: 10px;
+  padding: 9px;
+  border: 1px solid rgba(245, 217, 122, 0.18);
+  border-radius: 10px;
+  background: #0b0b0b;
+}
+
+.quick-billing-partial-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: #f5d97a;
+  cursor: pointer;
+}
+
+.quick-billing-partial-toggle input { accent-color: #e6c37a; }
+.quick-billing-partial-toggle:has(input:disabled) { cursor: not-allowed; opacity: 0.58; }
+.quick-billing-partial-toggle > span { display: grid; gap: 2px; }
+.quick-billing-partial-toggle small { color: rgba(255, 255, 255, 0.62); font-size: 11px; font-weight: 500; }
+.quick-billing-partial-helper { display: block; margin: 2px 0 4px 25px; color: rgba(255, 255, 255, 0.68); font-size: 11px; }
+.quick-billing-partial-details { display: grid; gap: 8px; padding-top: 8px; }
+.quick-billing-partial-details > label { display: grid; gap: 5px; color: rgba(255,255,255,0.82); font-size: 12px; font-weight: 700; }
+.quick-billing-partial-details input {
+  width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box;
+  padding: 10px; border: 1px solid rgba(245, 217, 122, 0.3); border-radius: 9px;
+  background: #080808; color: #fff; font-size: 16px;
+}
+.quick-billing-partial-details input[aria-invalid="true"] { border-color: #e77b72; }
+.quick-billing-partial-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quick-billing-partial-summary > span:first-child { color: #ddd5c5; }
+.quick-billing-partial-summary > span:last-child { padding: 4px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.quick-billing-partial-summary .status-paid { color: #9be2aa; background: rgba(56, 142, 76, 0.18); }
+.quick-billing-partial-summary .status-partially_paid { color: #f5d97a; background: rgba(230, 195, 122, 0.15); }
+.quick-billing-partial-summary .status-unpaid,
+.quick-billing-partial-summary .status-invalid { color: #ffaaa3; background: rgba(190, 70, 60, 0.16); }
+
+.menu-overlay-outstanding-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid rgba(245, 217, 122, 0.55);
+  border-radius: 9px;
+  background: rgba(245, 217, 122, 0.1);
+  color: #f5d97a;
+  font-weight: 750;
+  cursor: pointer;
 }
 
 .quick-billing-payment-options {

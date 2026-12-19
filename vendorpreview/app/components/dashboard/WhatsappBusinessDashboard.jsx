@@ -837,7 +837,7 @@ export default function WhatsappBusinessDashboard({ vendorId }) {
                 </button>
               </div>
 
-              <h4>Billing & Customer Updates</h4>
+              <h4>Customer Updates</h4>
               {templateLoading ? (
                 <div className="whatsapp-business-state">Loading templates...</div>
               ) : (
@@ -855,8 +855,7 @@ export default function WhatsappBusinessDashboard({ vendorId }) {
                           <strong>{item.displayName}</strong>
                           <span>{formatStatus(item.metaCategory)}</span>
                           <p>
-                            Send the customer&apos;s bill and YNOT loyalty/reward information
-                            from the business&apos;s connected WhatsApp number.
+                            {item.description}
                           </p>
                         </div>
                         <em className={`whatsapp-template-status ${getTemplateStatusTone(itemStatus)}`}>
@@ -919,24 +918,24 @@ export default function WhatsappBusinessDashboard({ vendorId }) {
 
               {selectedTemplateStatus === "approved" && (
                 <div className="whatsapp-business-alert success">
-                  Standard Bill is approved and ready for test. Production billing is not enabled yet.
+                  {selectedTemplate.template.displayName} is approved and ready for test.
                 </div>
               )}
               {selectedTemplateStatus === "pending" && (
                 <div className="whatsapp-business-alert warning">
-                  Standard Bill is pending Meta approval. Use Check Status to refresh the latest result.
+                  {selectedTemplate.template.displayName} is pending Meta approval. Use Check Status to refresh the latest result.
                 </div>
               )}
               {selectedTemplateStatus === "rejected" && (
                 <div className="whatsapp-business-alert error">
                   {selectedTemplate.vendorTemplate?.lastError
                     ? `Meta rejection reason: ${selectedTemplate.vendorTemplate.lastError}`
-                    : "Standard Bill was rejected by Meta. A controlled resubmit path can be added next."}
+                    : `${selectedTemplate.template.displayName} was rejected by Meta.`}
                 </div>
               )}
               {selectedTemplateStatus === "error" && (
                 <div className="whatsapp-business-alert error">
-                  Standard Bill needs attention before it can be used for testing.
+                  {selectedTemplate.template.displayName} needs attention before it can be used for testing.
                 </div>
               )}
 

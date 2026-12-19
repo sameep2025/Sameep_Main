@@ -80,7 +80,9 @@ function permissionCandidatesForRequest(req) {
   const method = String(req.method || "GET").toUpperCase();
 
   if (pathStarts(path, "/api/vendor/dashboard")) {
-    if (path.endsWith("/summary") || path.endsWith("/daily-trend")) return ["dashboard"];
+    if (path.endsWith("/summary") || path.endsWith("/daily-trend")) {
+      return ["dashboard", "revenues"];
+    }
     if (path.endsWith("/profit-loss")) return ["profit-loss"];
     if (path.includes("/customer-analytics") || path.endsWith("/customers")) {
       return ["customer-analytics"];
@@ -93,6 +95,9 @@ function permissionCandidatesForRequest(req) {
   if (pathStarts(path, "/api/enquiries")) return ["enquiries"];
 
   if (pathStarts(path, "/api/billing")) {
+    if (path.endsWith("/payments") || path.endsWith("/settlement") || path.endsWith("/outstanding")) {
+      return ["quick-billing"];
+    }
     if (["POST", "PUT", "PATCH"].includes(method) && [
       "/create",
       "/update",

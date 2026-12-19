@@ -1,0 +1,44 @@
+.cancelled-bills-panel { display: grid; gap: 14px; }
+.cancelled-bills-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cancelled-bills-summary > div { padding: 15px; border: 1px solid rgba(230, 195, 122, .22); border-radius: 16px; background: rgba(230, 195, 122, .07); }
+.cancelled-bills-summary span { display: block; color: rgba(245, 242, 234, .7); font-size: 13px; }
+.cancelled-bills-summary strong { display: block; margin-top: 6px; color: #f5d97a; font-size: 23px; }
+.cancelled-bills-caption { margin: 0; color: rgba(245, 242, 234, .64); font-size: 12px; }
+.cancelled-bills-state { padding: 22px; border: 1px solid rgba(230, 195, 122, .16); border-radius: 15px; color: rgba(245, 242, 234, .76); background: rgba(255,255,255,.03); }
+.cancelled-bills-state.error { color: #fecaca; }
+.cancelled-bills-state button, .cancelled-bills-more, .cancelled-bill-view { min-height: 40px; margin-left: 10px; padding: 8px 12px; border: 1px solid rgba(230,195,122,.42); border-radius: 10px; background: transparent; color: #f5d97a; font-weight: 750; cursor: pointer; }
+.cancelled-bills-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid rgba(230,195,122,.16); border-radius: 16px; }
+.cancelled-bills-table { width: 100%; min-width: 980px; border-collapse: collapse; color: #f5f2ea; font-size: 12px; }
+.cancelled-bills-table th, .cancelled-bills-table td { padding: 12px 10px; border-bottom: 1px solid rgba(230,195,122,.12); text-align: left; vertical-align: top; }
+.cancelled-bills-table th { color: #f5d97a; background: #16130d; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.cancelled-bills-table small { display: block; margin-top: 4px; color: rgba(245,242,234,.58); }
+.cancelled-bill-badge { display: block; width: fit-content; margin-top: 5px; padding: 3px 7px; border-radius: 999px; background: rgba(248,113,113,.13); color: #fca5a5; font-size: 10px; font-weight: 800; }
+.cancelled-bill-view { margin: 0; white-space: nowrap; }
+.cancelled-bills-more { justify-self: center; margin: 0; }
+.cancelled-bill-modal-backdrop { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.76); }
+.cancelled-bill-modal { width: min(760px, 100%); max-height: min(88dvh, 820px); overflow: auto; border: 1px solid rgba(230,195,122,.34); border-radius: 20px; background: #100f0c; color: #f5f2ea; box-shadow: 0 26px 80px rgba(0,0,0,.55); }
+.cancelled-bill-modal-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; background: #100f0c; border-bottom: 1px solid rgba(230,195,122,.17); }
+.cancelled-bill-modal-header span { color: rgba(245,242,234,.62); font-size: 12px; }
+.cancelled-bill-modal-header h3 { margin: 3px 0 0; color: #f5d97a; }
+.cancelled-bill-modal-header button { min-width: 44px; min-height: 44px; border: 1px solid rgba(230,195,122,.3); border-radius: 10px; background: transparent; color: #f5f2ea; }
+.cancelled-bill-modal-body { display: grid; gap: 16px; padding: 16px; }
+.cancelled-bill-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.cancelled-bill-detail-grid > div { padding: 11px; border-radius: 12px; background: rgba(255,255,255,.035); }
+.cancelled-bill-detail-grid span { display: block; color: rgba(245,242,234,.6); font-size: 11px; }
+.cancelled-bill-detail-grid strong { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.cancelled-bill-note { margin: 0; padding: 11px; border-left: 3px solid #e6c37a; background: rgba(230,195,122,.06); }
+.cancelled-bill-items h4 { margin: 0 0 8px; color: #f5d97a; }
+.cancelled-bill-item { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+@media (max-width: 700px) {
+  .cancelled-bills-summary { grid-template-columns: 1fr 1fr; }
+  .cancelled-bills-summary strong { font-size: 18px; overflow-wrap: anywhere; }
+  .cancelled-bills-table-wrap { overflow: visible; border: 0; }
+  .cancelled-bills-table { min-width: 0; }
+  .cancelled-bills-table thead { display: none; }
+  .cancelled-bills-table, .cancelled-bills-table tbody, .cancelled-bills-table tr, .cancelled-bills-table td { display: block; width: 100%; box-sizing: border-box; }
+  .cancelled-bills-table tr { margin-bottom: 12px; padding: 10px; border: 1px solid rgba(230,195,122,.18); border-radius: 14px; background: rgba(255,255,255,.025); }
+  .cancelled-bills-table td { display: grid; grid-template-columns: minmax(90px, .7fr) minmax(0, 1.3fr); gap: 10px; padding: 7px 3px; border: 0; overflow-wrap: anywhere; }
+  .cancelled-bills-table td::before { content: attr(data-label); color: rgba(245,242,234,.56); font-size: 11px; font-weight: 700; }
+  .cancelled-bill-view { margin: 0; width: 100%; }
+  .cancelled-bill-detail-grid { grid-template-columns: 1fr; }
+}

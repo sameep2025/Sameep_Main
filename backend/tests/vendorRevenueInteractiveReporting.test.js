@@ -3,6 +3,7 @@ const test = require("node:test");
 const mongoose = require("mongoose");
 
 const BillingSession = require("../models/BillingSession");
+const BillingPayment = require("../models/BillingPayment");
 const Customer = require("../models/Customer");
 const CustomerMembership = require("../models/CustomerMembership");
 const Transaction = require("../models/Transaction");
@@ -64,15 +65,34 @@ test("reporting ranges preserve legacy inclusive ends and accept exact IST exclu
   assert.equal(explicitInclusive.endExclusive.toISOString(), "2026-11-30T18:30:00.001Z");
 });
 
+test("prepaid Money Collected uses authoritative PP-6 collections", () => {
+  const result = controller._private.withActualPaymentCollections(
+    { freshCollections: 1600, membershipCollections: 0, serviceActivity: 1600 },
+    { paymentCollections: 1500 }
+  );
+  assert.equal(result.freshCollections, 1500);
+  assert.equal(result.membershipCollections, 0);
+  assert.equal(result.serviceActivity, 1600);
+});
+
 test("daily trend uses authoritative IST financial buckets and fills zero-activity days", async () => {
   const originals = {
     billingAggregate: BillingSession.aggregate,
+    paymentAggregate: BillingPayment.aggregate,
     membershipAggregate: CustomerMembership.aggregate,
     readyState: mongoose.connection.readyState,
   };
   const pipelines = [];
   BillingSession.aggregate = async (pipeline) => {
     pipelines.push(pipeline);
+    if (pipeline[0]?.$match?.paymentTrackingVersion?.$ne === 1) {
+      return [{
+        _id: "2026-11-01",
+        billCollectionsPaise: 10000,
+        upiCollectionsPaise: 4000,
+        cashCollectionsPaise: 6000,
+      }];
+    }
     const status = pipeline[0]?.$match?.status;
     if (status === "COMPLETED") {
       return [{
@@ -101,6 +121,7 @@ test("daily trend uses authoritative IST financial buckets and fills zero-activi
       reversedValueWalletPaise: 2500,
     }];
   };
+  BillingPayment.aggregate = async () => [];
   CustomerMembership.aggregate = async () => [];
   mongoose.connection.readyState = 1;
 
@@ -124,12 +145,14 @@ test("daily trend uses authoritative IST financial buckets and fills zero-activi
     assert.equal(res.payload.data[0].netCollected, 100);
     assert.deepEqual(res.payload.data[0].paymentBreakdown, {
       onlineCollected: 40,
+      upiCollected: 40,
       cashCollected: 60,
       cardCollected: 0,
       notRecordedCollected: 0,
     });
     assert.equal(res.payload.data[0].prepaidReporting.valueWalletUsed, 50);
     assert.equal(res.payload.data[0].prepaidReporting.reversedValueWallet, 25);
+    assert.equal(res.payload.data[0].prepaidReporting.freshCollections, 100);
     assert.equal(res.payload.data[1].date, "2026-11-02");
     assert.equal(res.payload.data[1].completedBills, 0);
     assert.equal(res.payload.data[1].netCollected, 0);
@@ -140,6 +163,7 @@ test("daily trend uses authoritative IST financial buckets and fills zero-activi
     assert.equal(ordinaryPipeline[3].$group._id.$dateToString.timezone, "Asia/Kolkata");
   } finally {
     BillingSession.aggregate = originals.billingAggregate;
+    BillingPayment.aggregate = originals.paymentAggregate;
     CustomerMembership.aggregate = originals.membershipAggregate;
     mongoose.connection.readyState = originals.readyState;
   }

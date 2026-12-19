@@ -9,7 +9,13 @@ import HeroSection from "../Hero/Hero";
 import { API_BASE_URL } from "../../config";
 // adjust path if needed: ../config or ../../config
 import { Suspense } from "react";
-import { LuUserRound } from "react-icons/lu";
+import {
+  LuCalendarDays,
+  LuIndianRupee,
+  LuReceiptText,
+  LuTrendingUp,
+  LuUserRound,
+} from "react-icons/lu";
 import ResourceButton from "./components/ResourceButton";
 import ProfileDashboard from "../components/dashboard/ProfileDashboard";
 import MyStylists from "../components/dashboard/MyStylist";
@@ -30,6 +36,7 @@ import MembershipPlansDashboard from "../components/dashboard/MembershipPlansDas
 import InventoryDashboard from "../components/dashboard/InventoryDashboard";
 import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
 import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
+import OutstandingPayments from "../components/dashboard/OutstandingPayments";
 import AdminDashboardV2 from "../components/dashboard/AdminDashboardV2.jsx";
 import {
   applyDashboardPermissions,
@@ -106,6 +113,10 @@ import {
   buildQuickBillingRetailCatalog,
   formatRetailSellingUnit,
 } from "./quickBillingRetailUi.mjs";
+import {
+  paymentStatusLabel,
+  resolvePartialPayment,
+} from "./partialPaymentUi.mjs";
 import {
   getCartStylistAllocationError,
   isBillingStylistSelectable,
@@ -1440,6 +1451,10 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [onlineAmountInput, setOnlineAmountInput] = useState("");
   const [cardAmountInput, setCardAmountInput] = useState("");
   const [paymentAllocationError, setPaymentAllocationError] = useState("");
+  const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
+  const [amountReceivedInput, setAmountReceivedInput] = useState("");
+  const partialPaymentUserEditedRef = useRef(false);
+  const previousPayablePaiseRef = useRef(0);
   const cashAmountInputRef = useRef("");
   const onlineAmountInputRef = useRef("");
   const cardAmountInputRef = useRef("");
@@ -1529,6 +1544,13 @@ function ExploreContent({ onReady, onOpenServices }) {
   const gstPreviewRequestRef = useRef(0);
   const customerSearchRequestRef = useRef(0);
   const selectedBillingCustomerLabelRef = useRef("");
+  const customerOutstandingRequestRef = useRef(0);
+  const [customerOutstanding, setCustomerOutstanding] = useState({
+    status: "idle",
+    customerId: "",
+    billCount: 0,
+    totalOutstandingPaise: 0,
+  });
 
 
   const [vendorLoaded, setVendorLoaded] = useState(false);
@@ -1886,6 +1908,9 @@ function ExploreContent({ onReady, onOpenServices }) {
     setMembershipPreviewLoading(false);
     setStandardPaymentMode("ONLINE");
     setSelectedPaymentMode("STANDARD");
+    setPartialPaymentEnabled(false);
+    setAmountReceivedInput("");
+    partialPaymentUserEditedRef.current = false;
     setPrepaidWallets([]);
     setPrepaidWallet(null);
     setPrepaidWalletStatus("idle");
@@ -2100,6 +2125,32 @@ function ExploreContent({ onReady, onOpenServices }) {
           <button type="button" onClick={() => handleBillingCustomerInputChange("")}>
             Change Customer
           </button>
+          {customerOutstanding.status === "ready" &&
+          customerOutstanding.customerId === String(customerId) &&
+          customerOutstanding.billCount > 0 &&
+          customerOutstanding.totalOutstandingPaise > 0 ? (
+            <div className="quick-billing-customer-outstanding-alert" role="status">
+              <div>
+                <strong>
+                  Previous outstanding ₹{formatPaymentPaiseInput(customerOutstanding.totalOutstandingPaise)}
+                </strong>
+                <span>
+                  {customerOutstanding.billCount} outstanding bill{customerOutstanding.billCount === 1 ? "" : "s"}
+                </span>
+              </div>
+              {canCollectOutstanding ? (
+                <button
+                  type="button"
+                  onClick={() => openOutstandingPayments({
+                    id: String(customerId),
+                    label: customerName || `+91 ${customerMobile}`,
+                  })}
+                >
+                  View &amp; Collect
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
       );
     }
@@ -2810,6 +2861,20 @@ function ExploreContent({ onReady, onOpenServices }) {
   const [selectedCategoryIds, setSelectedCategoryIds] = useState([]);
   const [activeClassicCategory, setActiveClassicCategory] = useState("");
   const [menuSearch, setMenuSearch] = useState("");
+  const [showOutstandingPayments, setShowOutstandingPayments] = useState(false);
+  const [outstandingCustomerFilter, setOutstandingCustomerFilter] = useState(null);
+  const [outstandingRefreshVersion, setOutstandingRefreshVersion] = useState(0);
+  const [revenueRefreshVersion, setRevenueRefreshVersion] = useState(0);
+
+  const openOutstandingPayments = (customerFilter = null) => {
+    setOutstandingCustomerFilter(customerFilter);
+    setShowOutstandingPayments(true);
+  };
+
+  const closeOutstandingPayments = () => {
+    setShowOutstandingPayments(false);
+    setOutstandingCustomerFilter(null);
+  };
   const quickBillingSearchInputRef = useRef(null);
   const [quickBillingCategory, setQuickBillingCategory] = useState("none");
   const [quickBillingVisibleCount, setQuickBillingVisibleCount] = useState(
@@ -2870,6 +2935,9 @@ function ExploreContent({ onReady, onOpenServices }) {
     setIsCustomerLoggedIn(false);
     setCustomerId(null);
     setCustomerMobile("");
+    setPartialPaymentEnabled(false);
+    setAmountReceivedInput("");
+    partialPaymentUserEditedRef.current = false;
     setMobile("");
     setAvailablePoints(0);
     setRedeemPoints(0);
@@ -3054,6 +3122,42 @@ function ExploreContent({ onReady, onOpenServices }) {
         ),
     0
   );
+  const partialPaymentState = resolvePartialPayment({
+    enabled: partialPaymentEnabled,
+    amountInput: amountReceivedInput,
+    payablePaise: paymentFinalPayablePaise,
+  });
+  const hasValidPartialPaymentMobile = /^\d{10}$/.test(customerMobile);
+  const paymentAllocationTargetPaise = partialPaymentEnabled && partialPaymentState.valid
+    ? partialPaymentState.amountReceivedPaise
+    : paymentFinalPayablePaise;
+
+  useEffect(() => {
+    const previousPayable = previousPayablePaiseRef.current;
+    previousPayablePaiseRef.current = paymentFinalPayablePaise;
+    if (!partialPaymentEnabled) {
+      partialPaymentUserEditedRef.current = false;
+      setAmountReceivedInput(formatPaymentPaiseInput(paymentFinalPayablePaise));
+      return;
+    }
+    const parsed = parsePaymentAmountToPaise(amountReceivedInput);
+    if (
+      !partialPaymentUserEditedRef.current ||
+      (parsed.valid && parsed.paise === previousPayable) ||
+      (parsed.valid && parsed.paise > paymentFinalPayablePaise)
+    ) {
+      partialPaymentUserEditedRef.current = false;
+      setAmountReceivedInput(formatPaymentPaiseInput(paymentFinalPayablePaise));
+    }
+    // Amount edits must remain visible for inline validation; only payable/opt-in changes rebalance it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentFinalPayablePaise, partialPaymentEnabled]);
+
+  useEffect(() => {
+    if (selectedPaymentMode === "STANDARD") return;
+    setPartialPaymentEnabled(false);
+    partialPaymentUserEditedRef.current = false;
+  }, [selectedPaymentMode]);
 
   useEffect(() => {
     if (selectedPaymentMode !== "PREPAID_SESSIONS") return;
@@ -3070,13 +3174,13 @@ function ExploreContent({ onReady, onOpenServices }) {
   useEffect(() => {
     if (standardPaymentMode !== "SPLIT") {
       const cashInput = standardPaymentMode === "CASH"
-        ? formatPaymentPaiseInput(paymentFinalPayablePaise)
+        ? formatPaymentPaiseInput(paymentAllocationTargetPaise)
         : "0.00";
       const onlineInput = standardPaymentMode === "ONLINE"
-        ? formatPaymentPaiseInput(paymentFinalPayablePaise)
+        ? formatPaymentPaiseInput(paymentAllocationTargetPaise)
         : "0.00";
       const cardInput = standardPaymentMode === "CARD"
-        ? formatPaymentPaiseInput(paymentFinalPayablePaise)
+        ? formatPaymentPaiseInput(paymentAllocationTargetPaise)
         : "0.00";
       cashAmountInputRef.current = cashInput;
       onlineAmountInputRef.current = onlineInput;
@@ -3094,11 +3198,11 @@ function ExploreContent({ onReady, onOpenServices }) {
       ? editedField === "cash"
         ? cashAmountInputRef.current
         : onlineAmountInputRef.current
-      : formatPaymentPaiseInput(paymentFinalPayablePaise);
+      : formatPaymentPaiseInput(paymentAllocationTargetPaise);
     const balanced = getBalancedPaymentInputs({
       editedField,
-      value: editedValue || formatPaymentPaiseInput(paymentFinalPayablePaise),
-      totalPaise: paymentFinalPayablePaise,
+      value: editedValue || formatPaymentPaiseInput(paymentAllocationTargetPaise),
+      totalPaise: paymentAllocationTargetPaise,
       cashInput: cashAmountInputRef.current || "0.00",
       onlineInput: onlineAmountInputRef.current || "0.00",
       cardInput: paymentHasUserEditedRef.current
@@ -3120,7 +3224,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     setOnlineAmountInput(balanced.onlineInput);
     setCardAmountInput(balanced.cardInput);
     setPaymentAllocationError("");
-  }, [paymentFinalPayablePaise, standardPaymentMode]);
+  }, [paymentAllocationTargetPaise, standardPaymentMode]);
 
   const handlePaymentAmountChange = (field, value) => {
     paymentHasUserEditedRef.current = true;
@@ -3139,7 +3243,7 @@ function ExploreContent({ onReady, onOpenServices }) {
     const balanced = getBalancedPaymentInputs({
       editedField: field,
       value,
-      totalPaise: paymentFinalPayablePaise,
+      totalPaise: paymentAllocationTargetPaise,
       cashInput: cashAmountInputRef.current || "0.00",
       onlineInput: onlineAmountInputRef.current || "0.00",
       cardInput: cardAmountInputRef.current || "0.00",
@@ -3159,24 +3263,42 @@ function ExploreContent({ onReady, onOpenServices }) {
   };
 
   const getValidatedPaymentSubmission = () => {
+    if (partialPaymentEnabled && !hasValidPartialPaymentMobile) {
+      setPaymentAllocationError("Enter customer mobile number to enable partial payments.");
+      return null;
+    }
+    if (partialPaymentEnabled && !partialPaymentState.valid) {
+      setPaymentAllocationError(partialPaymentState.error);
+      return null;
+    }
+    const amountReceivedPaise = partialPaymentEnabled
+      ? partialPaymentState.amountReceivedPaise
+      : paymentFinalPayablePaise;
+    if (partialPaymentEnabled && amountReceivedPaise === 0) {
+      setPaymentAllocationError("");
+      return { amountReceivedPaise: 0 };
+    }
+    const partialFields = partialPaymentEnabled ? { amountReceivedPaise } : {};
     if (standardPaymentMode === "CARD") {
       setPaymentAllocationError("");
       return {
+        ...partialFields,
         paymentMode: "CARD",
         paymentBreakdown: {
           cashAmountPaise: 0,
           onlineAmountPaise: 0,
-          cardAmountPaise: paymentFinalPayablePaise,
+          cardAmountPaise: paymentAllocationTargetPaise,
         },
       };
     }
     if (standardPaymentMode === "CASH" || standardPaymentMode === "ONLINE") {
       setPaymentAllocationError("");
       return {
+        ...partialFields,
         paymentMode: standardPaymentMode,
         paymentBreakdown: {
-          cashAmountPaise: standardPaymentMode === "CASH" ? paymentFinalPayablePaise : 0,
-          onlineAmountPaise: standardPaymentMode === "ONLINE" ? paymentFinalPayablePaise : 0,
+          cashAmountPaise: standardPaymentMode === "CASH" ? paymentAllocationTargetPaise : 0,
+          onlineAmountPaise: standardPaymentMode === "ONLINE" ? paymentAllocationTargetPaise : 0,
         },
       };
     }
@@ -3193,12 +3315,13 @@ function ExploreContent({ onReady, onOpenServices }) {
       setPaymentAllocationError("Split payment requires at least two payment methods with positive amounts.");
       return null;
     }
-    if (cash.paise + online.paise + card.paise !== paymentFinalPayablePaise) {
-      setPaymentAllocationError("Cash, Online and Card amounts must equal the final payable amount.");
+    if (cash.paise + online.paise + card.paise !== paymentAllocationTargetPaise) {
+      setPaymentAllocationError(`Cash, Online and Card amounts must equal the ${partialPaymentEnabled ? "amount received" : "final payable amount"}.`);
       return null;
     }
     setPaymentAllocationError("");
     return {
+      ...partialFields,
       paymentMode: "SPLIT",
       paymentBreakdown: {
         cashAmountPaise: cash.paise,
@@ -3526,6 +3649,51 @@ function ExploreContent({ onReady, onOpenServices }) {
         <span>Final Payable Amount</span>
         <strong>{formatPaymentPaiseInput(paymentFinalPayablePaise)}</strong>
       </div>
+      {selectedPaymentMode === "STANDARD" ? <div className="quick-billing-partial-payment">
+        <label className="quick-billing-partial-toggle">
+          <input
+            type="checkbox"
+            checked={partialPaymentEnabled}
+            disabled={!hasValidPartialPaymentMobile}
+            onChange={(event) => {
+              const enabled = event.target.checked;
+              setPartialPaymentEnabled(enabled);
+              partialPaymentUserEditedRef.current = false;
+              setAmountReceivedInput(formatPaymentPaiseInput(paymentFinalPayablePaise));
+              paymentHasUserEditedRef.current = false;
+              setPaymentAllocationError("");
+            }}
+          />
+          <span><strong>Partial Payment / Pay Later</strong><small>Record the full sale now and collect the balance later.</small></span>
+        </label>
+        {!hasValidPartialPaymentMobile ? (
+          <small className="quick-billing-partial-helper">Enter customer mobile number to enable partial payments.</small>
+        ) : null}
+        {partialPaymentEnabled ? <div className="quick-billing-partial-details">
+          <label>
+            <span>Amount Received</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={amountReceivedInput}
+              aria-invalid={!partialPaymentState.valid}
+              onChange={(event) => {
+                partialPaymentUserEditedRef.current = true;
+                setAmountReceivedInput(event.target.value);
+                paymentHasUserEditedRef.current = false;
+                setPaymentAllocationError("");
+              }}
+            />
+          </label>
+          <div className="quick-billing-partial-summary">
+            <span>Outstanding <b>₹{formatPaymentPaiseInput(partialPaymentState.valid ? partialPaymentState.outstandingPaise : paymentFinalPayablePaise)}</b></span>
+            <span className={`status-${partialPaymentState.valid ? partialPaymentState.paymentStatus.toLowerCase() : "invalid"}`}>
+              {partialPaymentState.valid ? paymentStatusLabel(partialPaymentState.paymentStatus) : "Review Amount"}
+            </span>
+          </div>
+          {!partialPaymentState.valid ? <div className="quick-billing-payment-error" role="alert">{partialPaymentState.error}</div> : null}
+        </div> : null}
+      </div> : null}
       {prepaidWalletPaymentAvailable ? (
         <div className="quick-billing-payment-options" role="radiogroup" aria-label="Prepaid payment method">
           {prepaidWallets.map((wallet) => {
@@ -3542,6 +3710,8 @@ function ExploreContent({ onReady, onOpenServices }) {
                 onChange={() => {
                   setPrepaidWallet(wallet);
                   setSelectedPaymentMode(wallet.walletType);
+                  setPartialPaymentEnabled(false);
+                  partialPaymentUserEditedRef.current = false;
                   paymentHasUserEditedRef.current = false;
                   cashAmountInputRef.current = "0.00";
                   onlineAmountInputRef.current = "0.00";
@@ -3567,7 +3737,7 @@ function ExploreContent({ onReady, onOpenServices }) {
         </div>
       ) : null}
 
-      {selectedPaymentMode === "STANDARD" ? <div className="quick-billing-standard-methods" role="radiogroup" aria-label="Payment method">
+      {selectedPaymentMode === "STANDARD" && paymentAllocationTargetPaise > 0 ? <div className="quick-billing-standard-methods" role="radiogroup" aria-label="Payment method">
         {[
               ["ONLINE", "UPI"],
               ["CASH", "Cash"],
@@ -3592,7 +3762,7 @@ function ExploreContent({ onReady, onOpenServices }) {
             ))}
       </div> : null}
 
-      {selectedPaymentMode === "STANDARD" ? (
+      {selectedPaymentMode === "STANDARD" && paymentAllocationTargetPaise > 0 ? (
         <>
           {standardPaymentMode === "SPLIT" ? <div className="quick-billing-payment-inputs">
             <label>
@@ -3632,7 +3802,7 @@ function ExploreContent({ onReady, onOpenServices }) {
             </div>
           ) : null}
         </>
-      ) : (
+      ) : selectedPaymentMode !== "STANDARD" ? (
         <div className="quick-billing-prepaid-card">
           <div className="quick-billing-prepaid-heading">
             <strong>{prepaidWallet?.planName || (prepaidWallet?.walletType === "PREPAID_VALUE" ? "Prepaid Wallet" : "Prepaid Packages")}</strong>
@@ -3718,7 +3888,7 @@ function ExploreContent({ onReady, onOpenServices }) {
           ) : null}
           {prepaidOtpError ? <div className="quick-billing-payment-error" role="alert">{prepaidOtpError}</div> : null}
         </div>
-      )}
+      ) : null}
       {prepaidWalletPaymentAvailable && customerId && prepaidWalletStatus === "loading" ? (
         <p className="quick-billing-prepaid-status">Checking prepaid wallet...</p>
       ) : null}
@@ -3743,6 +3913,8 @@ function ExploreContent({ onReady, onOpenServices }) {
   const canGenerateBill =
     cartItems.length > 0 &&
     !!vendorId &&
+    (!partialPaymentEnabled || hasValidPartialPaymentMobile) &&
+    (!partialPaymentEnabled || partialPaymentState.valid) &&
     !showOtpInput &&
     !prepaidAuthorization &&
     !membershipVerification.blocked &&
@@ -4774,6 +4946,68 @@ function ExploreContent({ onReady, onOpenServices }) {
   }, [customerSearch, customerSearchRetryNonce, vendorId]);
 
   useEffect(() => {
+    const requestId = customerOutstandingRequestRef.current + 1;
+    customerOutstandingRequestRef.current = requestId;
+
+    if (!vendorId || !customerId) {
+      setCustomerOutstanding({
+        status: "idle",
+        customerId: "",
+        billCount: 0,
+        totalOutstandingPaise: 0,
+      });
+      return undefined;
+    }
+
+    const selectedCustomerId = String(customerId);
+    const controller = new AbortController();
+    setCustomerOutstanding({
+      status: "loading",
+      customerId: selectedCustomerId,
+      billCount: 0,
+      totalOutstandingPaise: 0,
+    });
+
+    const loadCustomerOutstanding = async () => {
+      try {
+        const params = new URLSearchParams({
+          vendorId: String(vendorId),
+          customerId: selectedCustomerId,
+          page: "1",
+          limit: "1",
+        });
+        const response = await fetch(`${API_BASE_URL}/api/billing/outstanding?${params}`, {
+          cache: "no-store",
+          signal: controller.signal,
+          headers: getVendorAuthHeaders(vendorId),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.success) {
+          throw new Error(body?.message || "Unable to load customer outstanding payments");
+        }
+        if (customerOutstandingRequestRef.current !== requestId) return;
+        setCustomerOutstanding({
+          status: "ready",
+          customerId: selectedCustomerId,
+          billCount: Number(body.summary?.billCount || 0),
+          totalOutstandingPaise: Number(body.summary?.totalOutstandingPaise || 0),
+        });
+      } catch (error) {
+        if (error?.name === "AbortError" || customerOutstandingRequestRef.current !== requestId) return;
+        setCustomerOutstanding({
+          status: "error",
+          customerId: selectedCustomerId,
+          billCount: 0,
+          totalOutstandingPaise: 0,
+        });
+      }
+    };
+
+    loadCustomerOutstanding();
+    return () => controller.abort();
+  }, [vendorId, customerId, outstandingRefreshVersion]);
+
+  useEffect(() => {
     const requestId = membershipPreviewRequestRef.current + 1;
     membershipPreviewRequestRef.current = requestId;
 
@@ -5275,6 +5509,9 @@ function ExploreContent({ onReady, onOpenServices }) {
     setRedeemPoints(0);
     setStandardPaymentMode("ONLINE");
     setSelectedPaymentMode("STANDARD");
+    setPartialPaymentEnabled(false);
+    setAmountReceivedInput("");
+    partialPaymentUserEditedRef.current = false;
     setPrepaidWallet(null);
     setPrepaidPackageShortcutError("");
     clearPrepaidAuthorization();
@@ -5352,6 +5589,9 @@ function ExploreContent({ onReady, onOpenServices }) {
     setPaymentAllocationError("");
     setStandardPaymentMode("ONLINE");
     setSelectedPaymentMode("STANDARD");
+    setPartialPaymentEnabled(false);
+    setAmountReceivedInput("");
+    partialPaymentUserEditedRef.current = false;
     setPrepaidWallets([]);
     setPrepaidWallet(null);
     setPrepaidWalletStatus("idle");
@@ -6690,6 +6930,8 @@ function ExploreContent({ onReady, onOpenServices }) {
   );
   const staffDashboardOverviewAllowed = !isStaffDashboardSession ||
     hasDashboardPermission(staffDashboardPermissions, "dashboard");
+  const canCollectOutstanding = !isStaffDashboardSession ||
+    hasDashboardPermission(staffDashboardPermissions, "quick-billing");
   const staffHasAnyDashboardAccess = !isStaffDashboardSession ||
     dashboardNavigationGroups.some((group) => group.items.some((item) => !item.locked)) ||
     staffDashboardOverviewAllowed;
@@ -7323,10 +7565,27 @@ function ExploreContent({ onReady, onOpenServices }) {
       {viewMode === "menu" && (
         <div>
           <div className="menuContainer">
+            <OutstandingPayments
+              vendorId={vendorId}
+              open={showOutstandingPayments}
+              customerFilter={outstandingCustomerFilter}
+              onClose={closeOutstandingPayments}
+              onCollectionComplete={() => {
+                setOutstandingRefreshVersion((value) => value + 1);
+                setRevenueRefreshVersion((value) => value + 1);
+              }}
+            />
             <div className="menu-overlay-shell">
               <div className="menu-overlay-header">
                 <div className="menu-overlay-title">Menu</div>
                 <div className="menu-overlay-actions">
+                  <button
+                    className="menu-overlay-outstanding-btn"
+                    type="button"
+                    onClick={() => openOutstandingPayments()}
+                  >
+                    Outstanding Payments
+                  </button>
                   {/* {hrCategory && hrCategory.enableHumanResources && (
                 <ResourceButton
                   vendorId={vendorId}
@@ -8922,41 +9181,60 @@ function ExploreContent({ onReady, onOpenServices }) {
           <div className="new-dashboard-shell">
             {renderDashboardHeader("Revenue Dashboard", () => setViewMode("new-dashboard"))}
 
+            {canCollectOutstanding ? (
+              <>
+                <OutstandingPayments
+                  vendorId={vendorId}
+                  open={showOutstandingPayments}
+                  customerFilter={outstandingCustomerFilter}
+                  onClose={closeOutstandingPayments}
+                  onCollectionComplete={() => {
+                    setOutstandingRefreshVersion((value) => value + 1);
+                    setRevenueRefreshVersion((value) => value + 1);
+                  }}
+                />
+                <div className="revenue-dashboard-outstanding-row">
+                  <button
+                    type="button"
+                    className="menu-overlay-outstanding-btn"
+                    onClick={() => openOutstandingPayments()}
+                  >
+                    Outstanding Payments
+                  </button>
+                </div>
+              </>
+            ) : null}
+
             <div className="new-dashboard-grid revenue-dashboard-grid">
               {[
                 {
                   title: "Today's Revenue",
-                  description: "Check the total revenue collected for today.",
                   mobileTitle: "Today",
-                  mobileDescription: "Daily sales",
+                  icon: LuIndianRupee,
                   key: "today",
                 },
                 {
                   title: "This Month Revenue",
-                  description: "Review the running revenue total for this month.",
                   mobileTitle: "This Month",
-                  mobileDescription: "Monthly sales",
+                  icon: LuCalendarDays,
                   key: "month",
                 },
                 {
                   title: "Last 12 Months Revenue",
-                  description: "Track rolling monthly revenue trends.",
                   mobileTitle: "Last 12 Months",
-                  mobileDescription: "Revenue trends",
+                  icon: LuTrendingUp,
                   key: "year",
                 },
                 {
                   title: "Customer Search",
-                  description: "Find customers and inspect their billing history.",
                   mobileTitle: "Customers",
-                  mobileDescription: "Billing history",
+                  icon: LuUserRound,
                   key: "customer",
                 },
                 {
                   title: "Profit & Loss",
-                  description: "Review estimated monthly revenue, costs, and profit.",
                   mobileTitle: "Profit & Loss",
-                  mobileDescription: "Monthly position",
+                  icon: LuReceiptText,
                   key: "profit-loss",
                 },
               ].map((card) => (
@@ -8978,13 +9256,10 @@ function ExploreContent({ onReady, onOpenServices }) {
                     }
                   }}
                 >
+                  <card.icon className="revenue-dashboard-card-icon" aria-hidden="true" />
                   <div className="new-dashboard-card-title revenue-dashboard-card-title">
                     <span className="revenue-card-copy-desktop">{card.title}</span>
                     <span className="revenue-card-copy-mobile">{card.mobileTitle}</span>
-                  </div>
-                  <div className="new-dashboard-card-desc revenue-dashboard-card-desc">
-                    <span className="revenue-card-copy-desktop">{card.description}</span>
-                    <span className="revenue-card-copy-mobile">{card.mobileDescription}</span>
                   </div>
                 </div>
               ))}
@@ -8994,6 +9269,7 @@ function ExploreContent({ onReady, onOpenServices }) {
               <div className="revenue-data-container">
                 {activeRevenueTab === "today" && (
                   <TodayRevenue
+                    key={`today-${revenueRefreshVersion}`}
                     vendorId={vendorId}
                     businessName={vendorInfo?.businessName || vendorInfo?.name || "Your Business"}
                     embedded
@@ -9005,6 +9281,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
                 {activeRevenueTab === "month" && (
                   <MonthRevenue
+                    key={`month-${revenueRefreshVersion}`}
                     vendorId={vendorId}
                     businessName={vendorInfo?.businessName || vendorInfo?.name || "Your Business"}
                     hrEnabled={hrEnabled}
@@ -9015,6 +9292,7 @@ function ExploreContent({ onReady, onOpenServices }) {
 
                 {activeRevenueTab === "year" && (
                   <YearRevenue
+                    key={`year-${revenueRefreshVersion}`}
                     vendorId={vendorId}
                     businessName={vendorInfo?.businessName || vendorInfo?.name || "Your Business"}
                     hrEnabled={hrEnabled}

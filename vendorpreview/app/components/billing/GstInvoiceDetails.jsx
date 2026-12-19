@@ -1,4 +1,5 @@
 import styles from "./GstInvoiceDetails.module.css";
+import BillSettlementDetails from "./BillSettlementDetails";
 
 const rupee = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -98,6 +99,7 @@ export default function GstInvoiceDetails({ data, invoice: providedInvoice, samp
   return (
     <main className={styles.page}>
       <article className={styles.invoice} aria-label="GST invoice details">
+        {isCancelled ? <div className={styles.cancelledBanner}>Cancelled bill</div> : null}
         <header className={styles.businessHeader}>
           <div className={styles.businessIdentity}>
             {vendorLogoUrl ? (
@@ -230,6 +232,8 @@ export default function GstInvoiceDetails({ data, invoice: providedInvoice, samp
             </div>
           )}
         </section>
+
+        <BillSettlementDetails settlement={data?.settlement} />
 
         <section className={styles.loyalty}>
           <span>Points earned: <strong>{pointsEarned}</strong></span>

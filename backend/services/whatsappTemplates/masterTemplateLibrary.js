@@ -88,6 +88,30 @@ const YNOT_TEMPLATE_VARIABLES = {
     description: "Service or package name.",
     sourceField: "serviceName",
   },
+  APPOINTMENT_SERVICES: {
+    key: "APPOINTMENT_SERVICES",
+    displayName: "Appointment Services",
+    description: "Confirmed services included in the appointment.",
+    sourceField: "appointmentServices",
+  },
+  APPOINTMENT_DATE: {
+    key: "APPOINTMENT_DATE",
+    displayName: "Appointment Date",
+    description: "Appointment date formatted in IST.",
+    sourceField: "appointmentDate",
+  },
+  APPOINTMENT_TIME: {
+    key: "APPOINTMENT_TIME",
+    displayName: "Appointment Time",
+    description: "Appointment time formatted in IST.",
+    sourceField: "appointmentTime",
+  },
+  BUSINESS_CONTACT_NUMBER: {
+    key: "BUSINESS_CONTACT_NUMBER",
+    displayName: "Business Contact Number",
+    description: "Business phone number for appointment changes.",
+    sourceField: "businessContactNumber",
+  },
 };
 
 const MASTER_TEMPLATES = {
@@ -126,6 +150,43 @@ const MASTER_TEMPLATES = {
               "https://sameep.app/bill/example",
             ],
           ],
+        },
+      },
+    ],
+  },
+  APPOINTMENT_CONFIRMATION: {
+    key: "APPOINTMENT_CONFIRMATION",
+    metaTemplateName: "appointment_confirmation",
+    displayName: "Appointment Confirmation",
+    description: "Utility confirmation sent once when a new appointment is confirmed.",
+    purpose: TEMPLATE_PURPOSES.APPOINTMENT,
+    metaCategory: META_TEMPLATE_CATEGORIES.UTILITY,
+    language: "en",
+    version: 1,
+    active: true,
+    variables: [
+      "CUSTOMER_NAME",
+      "VENDOR_NAME",
+      "APPOINTMENT_SERVICES",
+      "APPOINTMENT_DATE",
+      "APPOINTMENT_TIME",
+      "BUSINESS_CONTACT_NUMBER",
+    ],
+    components: [
+      { type: "HEADER", format: "TEXT", text: "Appointment Confirmed" },
+      {
+        type: "BODY",
+        text:
+          "Hi {{1}},\n\nYour appointment with {{2}} has been confirmed.\n\nAppointment Details:\n\nService: {{3}}\nDate: {{4}}\nTime: {{5}}\n\nFor any changes to your appointment, please contact the business at {{6}}.\n\nThank you.",
+        example: {
+          body_text: [[
+            "Anita",
+            "Reelook Beauty Saloon",
+            "Hair Cut, Hair Spa",
+            "19 Dec 2026",
+            "3:30 PM",
+            "9876543210",
+          ]],
         },
       },
     ],
@@ -182,6 +243,17 @@ function getBillStandardSampleData({ vendorName } = {}) {
   };
 }
 
+function getAppointmentConfirmationSampleData({ vendorName, businessContactNumber } = {}) {
+  return {
+    customerName: "Anita",
+    vendorName: String(vendorName || "").trim() || "Reelook Beauty Saloon",
+    appointmentServices: "Hair Cut, Hair Spa",
+    appointmentDate: "19 Dec 2026",
+    appointmentTime: "3:30 PM",
+    businessContactNumber: String(businessContactNumber || "").trim() || "9876543210",
+  };
+}
+
 function getTemplateBodyParameterTexts(key, data = {}) {
   return getVariableSourceFieldsInOrder(key).map((sourceField) =>
     String(data[sourceField] ?? "")
@@ -194,6 +266,7 @@ module.exports = {
   TEMPLATE_PURPOSES,
   YNOT_TEMPLATE_VARIABLES,
   getBillStandardSampleData,
+  getAppointmentConfirmationSampleData,
   getMasterTemplate,
   getTemplateBodyParameterTexts,
   getTemplateExampleValuesInOrder,
