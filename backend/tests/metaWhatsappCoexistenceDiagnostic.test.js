@@ -86,3 +86,21 @@ test("coexistence Button 2 uses the dedicated completion endpoint", () => {
     /featureType:\s*"whatsapp_business_app_onboarding"/
   );
 });
+
+test("manual fallback is delayed, guarded, and uses the validated completion endpoint", () => {
+  assert.match(whatsappConnectSource, /MANUAL_FALLBACK_DELAY_MS\s*=\s*10000/);
+  assert.match(whatsappConnectSource, /Complete Connection Manually/);
+  assert.match(whatsappConnectSource, /Validate & Complete Connection/);
+  assert.match(whatsappConnectSource, /completionMethod:\s*COEXISTENCE_MANUAL_COMPLETION/);
+  assert.match(whatsappConnectSource, /coexistenceCompletionRef\.current\.status\s*!==\s*"idle"/);
+  assert.doesNotMatch(whatsappConnectSource, /localStorage|sessionStorage/);
+});
+
+test("new-number option is temporarily disabled without removing its rollback path", () => {
+  assert.match(
+    whatsappConnectSource,
+    /Connect New WhatsApp Number — Temporarily Unavailable/
+  );
+  assert.match(whatsappConnectSource, /SIGNUP_MODE_STANDARD/);
+  assert.match(whatsappConnectSource, /className="whatsapp-connect-button whatsapp-connect-button-unavailable"/);
+});

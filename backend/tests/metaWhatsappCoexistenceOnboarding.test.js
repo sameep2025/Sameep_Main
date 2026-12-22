@@ -11,6 +11,7 @@ const {
 const {
   completeCoexistenceOnboarding,
   COEXISTENCE_FINISH_EVENT,
+  COEXISTENCE_MANUAL_COMPLETION,
   isCoexistenceOnboardingEnabled,
 } = require("../services/metaWhatsappCoexistenceOnboarding");
 const {
@@ -127,6 +128,86 @@ test("WABA-only completion resolves one verified Business App phone", async () =
   assert.equal(result.evidence.phoneNumberId, "resolved-phone-1");
   assert.equal(result.evidence.isOnBizApp, true);
   assert.equal(result.evidence.appSubscriptionVerified, true);
+});
+
+test("manual identifier fallback uses the same verified onboarding pipeline", async () => {
+  const calls = [];
+  const result = await completeCoexistenceOnboarding(
+    {
+      code: "one-time-code",
+      wabaId: "100001",
+      phoneNumberId: "200002",
+      completionMethod: COEXISTENCE_MANUAL_COMPLETION,
+    },
+    orchestrationDeps({
+      exchangeCode: async () => {
+        calls.push("exchange");
+        return { access_token: "mock-access-token", token_type: "bearer" };
+      },
+      validateConnection: async ({ wabaId, phoneNumberId }) => {
+        calls.push(`validate:${wabaId}:${phoneNumberId}`);
+        return {
+          account: account(wabaId),
+          selectedPhone: coexistencePhone(phoneNumberId),
+        };
+      },
+      beforeWabaSubscription: async () => calls.push("reserve"),
+      subscribeWaba: async () => {
+        calls.push("subscribe");
+        return { success: true, verified: true };
+      },
+    })
+  );
+
+  assert.deepEqual(calls, ["exchange", "validate:100001:200002", "reserve", "subscribe"]);
+  assert.equal(result.evidence.signupEventType, "");
+  assert.equal(result.evidence.completionMethod, COEXISTENCE_MANUAL_COMPLETION);
+  assert.equal(result.evidence.appSubscriptionVerified, true);
+});
+
+test("manual fallback requires both identifiers and automatic flow still requires Meta event", async () => {
+  await assert.rejects(
+    completeCoexistenceOnboarding(
+      {
+        code: "one-time-code",
+        wabaId: "waba-1",
+        completionMethod: COEXISTENCE_MANUAL_COMPLETION,
+      },
+      orchestrationDeps()
+    ),
+    { code: "meta_coexistence_completion_payload_invalid" }
+  );
+
+  await assert.rejects(
+    completeCoexistenceOnboarding(
+      {
+        code: "one-time-code",
+        wabaId: "not-numeric",
+        phoneNumberId: "phone-1",
+        completionMethod: COEXISTENCE_MANUAL_COMPLETION,
+      },
+      orchestrationDeps()
+    ),
+    { code: "meta_coexistence_completion_payload_invalid" }
+  );
+
+  await assert.rejects(
+    completeCoexistenceOnboarding(
+      {
+        code: "one-time-code",
+        wabaId: "waba-1",
+        phoneNumberId: "phone-1",
+      },
+      orchestrationDeps()
+    ),
+    { code: "meta_coexistence_completion_payload_invalid" }
+  );
+});
+
+test("manual completion evidence remains backward-compatible and explicit", () => {
+  const defaults = getDefaultWhatsappBusinessConfig();
+  assert.equal(defaults.coexistenceEvidence.completionMethod, "");
+  assert.ok(whatsappBusinessConfigSchema.path("coexistenceEvidence.completionMethod"));
 });
 
 test("exact phone ID resolution selects only the requested WABA phone", async (t) => {

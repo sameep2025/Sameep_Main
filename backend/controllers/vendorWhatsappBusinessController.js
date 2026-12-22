@@ -1856,6 +1856,7 @@ async function completeMetaWhatsappCoexistenceConnection(req, res) {
       "whatsappBusinessAccountId",
     ]);
     const eventType = String(req.body?.event || signupData?.event || "").trim();
+    const completionMethod = String(req.body?.completionMethod || "").trim();
 
     if (hasExistingWhatsappConnection(current)) {
       if (
@@ -1903,6 +1904,7 @@ async function completeMetaWhatsappCoexistenceConnection(req, res) {
         wabaId: requestedWabaId,
         phoneNumberId: requestedPhoneNumberId,
         eventType,
+        completionMethod,
       },
       {
         beforeWabaSubscription: async ({ wabaId, phoneNumberId }) => {

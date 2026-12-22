@@ -17,6 +17,9 @@ const SIGNUP_MODE_STANDARD = "standard";
 const SIGNUP_MODE_COEXISTENCE_TEST = "coexistence_test";
 const SIGNUP_MODE_WABA_ONLY_DIAGNOSTIC = "waba_only_diagnostic";
 const TEST_BACKEND_API_URL = "https://newsameep-backend.go-kar.net";
+const COEXISTENCE_FINISH_EVENT = "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+const COEXISTENCE_MANUAL_COMPLETION = "manual_identifiers";
+const MANUAL_FALLBACK_DELAY_MS = 10000;
 
 function logMetaDiagnostic(message, details = {}) {
   if (!IS_DEVELOPMENT) return;
@@ -44,7 +47,10 @@ function parseApiError(res, payload, fallback) {
     message,
     code: payload?.code,
   });
-  return new Error(message);
+  const error = new Error(message);
+  error.code = payload?.code || "";
+  error.httpStatus = res.status;
+  return error;
 }
 
 async function readApiResponse(res, fallback) {
@@ -177,7 +183,10 @@ function WhatsappConnectContent() {
   const searchParams = useSearchParams();
   const connectToken = searchParams.get("connectToken") || "";
   const completionStartedRef = useRef(false);
-  const coexistenceDiagnosticStartedRef = useRef(false);
+  const coexistenceAttemptCounterRef = useRef(0);
+  const activeCoexistenceAttemptRef = useRef(null);
+  const coexistenceCompletionRef = useRef({ attemptId: 0, status: "idle" });
+  const completeCoexistenceConnectionRef = useRef(null);
   const activeSignupModeRef = useRef(SIGNUP_MODE_STANDARD);
   const coexistenceInspectionRef = useRef(false);
   const [status, setStatus] = useState("Preparing");
@@ -192,9 +201,97 @@ function WhatsappConnectContent() {
   const [coexistenceDiagnostic, setCoexistenceDiagnostic] = useState(null);
   const [coexistenceDiagnosticError, setCoexistenceDiagnosticError] = useState("");
   const [coexistenceDiagnosticLoading, setCoexistenceDiagnosticLoading] = useState(false);
+  const [showManualCompletion, setShowManualCompletion] = useState(false);
+  const [manualWabaId, setManualWabaId] = useState("");
+  const [manualPhoneNumberId, setManualPhoneNumberId] = useState("");
+  const [manualCompletionError, setManualCompletionError] = useState("");
   const [wabaOnlyMetadata, setWabaOnlyMetadata] = useState(null);
   const [showWabaOnlyDiagnostic, setShowWabaOnlyDiagnostic] = useState(false);
   const [coexistenceInspectionEnabled, setCoexistenceInspectionEnabled] = useState(false);
+  const hasCompleteCoexistenceMetadata = Boolean(
+    coexistenceMetadata?.wabaId && coexistenceMetadata?.phoneNumberId
+  );
+
+  const completeCoexistenceConnection = async ({ metadata, completionMethod }) => {
+    const attempt = activeCoexistenceAttemptRef.current;
+    const completion = coexistenceCompletionRef.current;
+    if (
+      !attempt ||
+      !attempt.codeReceived ||
+      completion.attemptId !== attempt.id ||
+      completion.status !== "idle" ||
+      !coexistenceAuthCode
+    ) {
+      return;
+    }
+
+    coexistenceCompletionRef.current = { attemptId: attempt.id, status: "submitting" };
+    setShowManualCompletion(false);
+    setCoexistenceDiagnosticLoading(true);
+    setCoexistenceDiagnosticError("");
+    setManualCompletionError("");
+    setCoexistenceDiagnostic(null);
+    setStatus("Verifying");
+
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/api/vendor/whatsapp-business/meta/coexistence/complete`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            connectToken,
+            code: coexistenceAuthCode,
+            wabaId: metadata.wabaId,
+            phoneNumberId: metadata.phoneNumberId,
+            event: metadata.event || "",
+            completionMethod,
+            signupData: completionMethod
+              ? {}
+              : {
+                  business_id: metadata.businessId,
+                  waba_id: metadata.wabaId,
+                  phone_number_id: metadata.phoneNumberId,
+                },
+          }),
+        }
+      );
+      const payload = await readApiResponse(
+        res,
+        "Unable to complete WhatsApp Business App Coexistence onboarding"
+      );
+
+      if (activeCoexistenceAttemptRef.current?.id !== attempt.id) return;
+      coexistenceCompletionRef.current = { attemptId: attempt.id, status: "completed" };
+      setCoexistenceDiagnostic(payload.data || null);
+      setStatus("Connected");
+      setSuccessMessage(
+        "WhatsApp Business App Coexistence was verified and saved. Billing remains disabled until the remaining setup checks are completed."
+      );
+      setReturnUrl(payload.returnUrl || returnUrl || "");
+    } catch (err) {
+      if (activeCoexistenceAttemptRef.current?.id !== attempt.id) return;
+      coexistenceCompletionRef.current = { attemptId: attempt.id, status: "failed" };
+      console.error("Coexistence completion failed", {
+        code: err?.code || "meta_coexistence_completion_failed",
+      });
+      setStatus("Error");
+      const message =
+        err?.code === "meta_code_exchange_failed" || err?.code === "meta_coexistence_token_missing"
+          ? "Meta authorization is no longer valid. Start the existing-number connection again to obtain fresh authorization."
+          : "YNOT could not verify the Coexistence connection. Start the existing-number connection again before retrying; your current WhatsApp billing route was not changed.";
+      setCoexistenceDiagnosticError(message);
+      if (completionMethod === COEXISTENCE_MANUAL_COMPLETION) {
+        setManualCompletionError(message);
+      }
+    } finally {
+      if (activeCoexistenceAttemptRef.current?.id === attempt.id) {
+        setCoexistenceDiagnosticLoading(false);
+      }
+    }
+  };
+
+  completeCoexistenceConnectionRef.current = completeCoexistenceConnection;
 
   useEffect(() => {
     setShowWabaOnlyDiagnostic(isWabaOnlyDiagnosticAllowed());
@@ -307,10 +404,16 @@ function WhatsappConnectContent() {
       if (
         activeSignupModeRef.current === SIGNUP_MODE_COEXISTENCE_TEST &&
         (payload.event === "FINISH" ||
-          payload.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING")
+          payload.event === COEXISTENCE_FINISH_EVENT)
       ) {
+        const attempt = activeCoexistenceAttemptRef.current;
+        if (!attempt || coexistenceCompletionRef.current.status !== "idle") {
+          return;
+        }
         const metadata = buildCoexistenceMetadata(payload);
         setCoexistenceMetadata(metadata);
+        setShowManualCompletion(false);
+        setManualCompletionError("");
         setStatus(
           coexistenceInspectionRef.current
             ? "Inspection Complete"
@@ -424,63 +527,79 @@ function WhatsappConnectContent() {
   }, [authCode, connectToken, returnUrl, sessionInfo]);
 
   useEffect(() => {
-    async function runCoexistenceDiagnostic() {
-      if (coexistenceInspectionEnabled) return;
-      if (coexistenceDiagnosticStartedRef.current) return;
-      if (!coexistenceAuthCode || !coexistenceMetadata?.wabaId) return;
-
-      try {
-        coexistenceDiagnosticStartedRef.current = true;
-        setCoexistenceDiagnosticLoading(true);
-        setCoexistenceDiagnosticError("");
-        setCoexistenceDiagnostic(null);
-        setStatus("Verifying");
-
-        const res = await fetch(
-          `${API_BASE_URL}/api/vendor/whatsapp-business/meta/coexistence/complete`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              connectToken,
-              code: coexistenceAuthCode,
-              wabaId: coexistenceMetadata.wabaId,
-              phoneNumberId: coexistenceMetadata.phoneNumberId,
-              event: coexistenceMetadata.event,
-              signupData: {
-                business_id: coexistenceMetadata.businessId,
-                waba_id: coexistenceMetadata.wabaId,
-                phone_number_id: coexistenceMetadata.phoneNumberId,
-              },
-            }),
-          }
-        );
-        const payload = await readApiResponse(
-          res,
-          "Unable to complete WhatsApp Business App Coexistence onboarding"
-        );
-
-        setCoexistenceDiagnostic(payload.data || null);
-        setStatus("Connected");
-        setSuccessMessage(
-          "WhatsApp Business App Coexistence was verified and saved. Billing remains disabled until the remaining setup checks are completed."
-        );
-      } catch (err) {
-        console.error("Coexistence diagnostic failed", {
-          message: err?.message || "Unable to run coexistence diagnostic",
-        });
-        setStatus("Error");
-        setCoexistenceDiagnosticError(
-          err?.message ||
-            "YNOT could not verify the Coexistence connection. Your current WhatsApp billing route was not changed."
-        );
-      } finally {
-        setCoexistenceDiagnosticLoading(false);
-      }
+    if (
+      coexistenceInspectionEnabled ||
+      !coexistenceAuthCode ||
+      !hasCompleteCoexistenceMetadata
+    ) {
+      return;
     }
 
-    runCoexistenceDiagnostic();
-  }, [coexistenceAuthCode, coexistenceMetadata, connectToken, coexistenceInspectionEnabled]);
+    completeCoexistenceConnectionRef.current?.({
+      metadata: coexistenceMetadata,
+      completionMethod: "",
+    });
+  }, [
+    coexistenceAuthCode,
+    coexistenceMetadata,
+    coexistenceInspectionEnabled,
+    hasCompleteCoexistenceMetadata,
+  ]);
+
+  useEffect(() => {
+    setShowManualCompletion(false);
+    if (
+      coexistenceInspectionEnabled ||
+      !coexistenceAuthCode ||
+      hasCompleteCoexistenceMetadata ||
+      activeSignupModeRef.current !== SIGNUP_MODE_COEXISTENCE_TEST ||
+      coexistenceCompletionRef.current.status !== "idle"
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (
+        activeCoexistenceAttemptRef.current?.codeReceived &&
+        coexistenceCompletionRef.current.status === "idle"
+      ) {
+        setManualWabaId((current) => current || coexistenceMetadata?.wabaId || "");
+        setManualPhoneNumberId(
+          (current) => current || coexistenceMetadata?.phoneNumberId || ""
+        );
+        setShowManualCompletion(true);
+        setStatus("Waiting for signup details");
+      }
+    }, MANUAL_FALLBACK_DELAY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    coexistenceAuthCode,
+    coexistenceInspectionEnabled,
+    coexistenceMetadata,
+    hasCompleteCoexistenceMetadata,
+  ]);
+
+  const submitManualCompletion = (event) => {
+    event.preventDefault();
+    const wabaId = manualWabaId.trim();
+    const phoneNumberId = manualPhoneNumberId.trim();
+
+    if (!/^\d+$/.test(wabaId) || !/^\d+$/.test(phoneNumberId)) {
+      setManualCompletionError("Enter valid numeric WABA and Phone Number IDs.");
+      return;
+    }
+
+    completeCoexistenceConnection({
+      metadata: {
+        event: "",
+        businessId: "",
+        wabaId,
+        phoneNumberId,
+      },
+      completionMethod: COEXISTENCE_MANUAL_COMPLETION,
+    });
+  };
 
   const startMetaSignup = async (signupMode = SIGNUP_MODE_STANDARD) => {
     if (!metaConfig?.isEmbeddedSignupConfigured) {
@@ -502,7 +621,13 @@ function WhatsappConnectContent() {
     try {
       activeSignupModeRef.current = signupMode;
       completionStartedRef.current = false;
-      coexistenceDiagnosticStartedRef.current = false;
+      const attemptId = coexistenceAttemptCounterRef.current + 1;
+      coexistenceAttemptCounterRef.current = attemptId;
+      activeCoexistenceAttemptRef.current =
+        signupMode === SIGNUP_MODE_COEXISTENCE_TEST
+          ? { id: attemptId, codeReceived: false }
+          : null;
+      coexistenceCompletionRef.current = { attemptId, status: "idle" };
       setAuthCode("");
       setSessionInfo(null);
       setCoexistenceAuthCode("");
@@ -510,6 +635,10 @@ function WhatsappConnectContent() {
       setCoexistenceDiagnostic(null);
       setCoexistenceDiagnosticError("");
       setCoexistenceDiagnosticLoading(false);
+      setShowManualCompletion(false);
+      setManualWabaId("");
+      setManualPhoneNumberId("");
+      setManualCompletionError("");
       setWabaOnlyMetadata(null);
       setSuccessMessage("");
       setStatus("Connecting");
@@ -585,7 +714,9 @@ function WhatsappConnectContent() {
           });
 
           if (signupMode === SIGNUP_MODE_COEXISTENCE_TEST) {
+            if (activeCoexistenceAttemptRef.current?.id !== attemptId) return;
             if (code && !coexistenceInspectionEnabled) {
+              activeCoexistenceAttemptRef.current.codeReceived = true;
               setCoexistenceAuthCode(code);
             }
             setStatus(coexistenceInspectionEnabled ? "Inspection Started" : "Test Started");
@@ -653,13 +784,11 @@ function WhatsappConnectContent() {
 
         <button
           type="button"
-          className="whatsapp-connect-button"
-          disabled={status === "Connecting" || status === "Verifying" || status === "Connected"}
-          onClick={() => startMetaSignup(SIGNUP_MODE_STANDARD)}
+          className="whatsapp-connect-button whatsapp-connect-button-unavailable"
+          disabled
+          aria-disabled="true"
         >
-          {status === "Connecting" || status === "Verifying"
-            ? "Working..."
-            : "Connect New WhatsApp Number"}
+          Connect New WhatsApp Number — Temporarily Unavailable
         </button>
 
         <button
@@ -676,7 +805,68 @@ function WhatsappConnectContent() {
           Connect Existing WhatsApp Business Number
         </button>
 
+        {showManualCompletion ? (
+          <form className="whatsapp-connect-manual-panel" onSubmit={submitManualCompletion}>
+            <h2>Complete Connection Manually</h2>
+            <p>
+              If you have completed the WhatsApp Business setup on Meta but your connection is not
+              progressing automatically, enter your WABA ID and Phone Number ID to complete the
+              connection.
+            </p>
+            <div className="whatsapp-connect-manual-fields">
+              <label>
+                <span>WhatsApp Business Account ID (WABA ID)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]+"
+                  autoComplete="off"
+                  value={manualWabaId}
+                  onChange={(event) => {
+                    setManualWabaId(event.target.value);
+                    setManualCompletionError("");
+                  }}
+                  disabled={coexistenceDiagnosticLoading}
+                  required
+                />
+              </label>
+              <label>
+                <span>Phone Number ID</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]+"
+                  autoComplete="off"
+                  value={manualPhoneNumberId}
+                  onChange={(event) => {
+                    setManualPhoneNumberId(event.target.value);
+                    setManualCompletionError("");
+                  }}
+                  disabled={coexistenceDiagnosticLoading}
+                  required
+                />
+              </label>
+            </div>
+            <p className="whatsapp-connect-manual-caution">
+              Do not refresh or close this page until the connection is completed.
+            </p>
+            {manualCompletionError ? (
+              <p className="whatsapp-connect-diagnostic-error" role="alert">
+                {manualCompletionError}
+              </p>
+            ) : null}
+            <button
+              type="submit"
+              className="whatsapp-connect-button whatsapp-connect-button-secondary whatsapp-connect-manual-submit"
+              disabled={coexistenceDiagnosticLoading}
+            >
+              {coexistenceDiagnosticLoading ? "Validating..." : "Validate & Complete Connection"}
+            </button>
+          </form>
+        ) : null}
+
         {coexistenceInspectionEnabled ||
+        showManualCompletion ||
         coexistenceMetadata ||
         coexistenceDiagnostic ||
         coexistenceDiagnosticError ||

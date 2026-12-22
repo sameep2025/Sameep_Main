@@ -135,6 +135,12 @@
   box-shadow: none;
 }
 
+.whatsapp-connect-button-unavailable {
+  background: #e4e7ec;
+  color: #667085;
+  box-shadow: none;
+}
+
 .whatsapp-connect-button:disabled {
   cursor: not-allowed;
   opacity: 0.64;
@@ -151,6 +157,78 @@
   border: 1px dashed rgba(154, 52, 18, 0.36);
   border-radius: 18px;
   background: rgba(255, 247, 237, 0.78);
+}
+
+.whatsapp-connect-manual-panel {
+  max-width: 560px;
+  margin: 8px auto 20px;
+  padding: 20px;
+  border: 1px solid rgba(16, 26, 52, 0.14);
+  border-radius: 20px;
+  background: #fff;
+  text-align: left;
+  box-shadow: 0 16px 36px rgba(16, 26, 52, 0.08);
+}
+
+.whatsapp-connect-manual-panel h2 {
+  margin: 0 0 8px;
+  color: #101a34;
+  font-size: 21px;
+}
+
+.whatsapp-connect-manual-panel > p {
+  margin: 0;
+  color: #667085;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.whatsapp-connect-manual-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.whatsapp-connect-manual-fields label,
+.whatsapp-connect-manual-fields span {
+  display: block;
+}
+
+.whatsapp-connect-manual-fields span {
+  margin-bottom: 7px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.whatsapp-connect-manual-fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+  background: #fff;
+  color: #101a34;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.whatsapp-connect-manual-fields input:focus {
+  border-color: #25d366;
+  outline: 3px solid rgba(37, 211, 102, 0.18);
+}
+
+.whatsapp-connect-manual-caution {
+  margin-top: 12px !important;
+  color: #9a3412 !important;
+  font-weight: 800;
+}
+
+.whatsapp-connect-manual-submit {
+  width: 100%;
+  margin: 16px 0 0;
 }
 
 .whatsapp-connect-warning {
@@ -210,5 +288,13 @@
 
   .whatsapp-connect-metadata div {
     display: grid;
+  }
+
+  .whatsapp-connect-manual-panel {
+    padding: 16px;
+  }
+
+  .whatsapp-connect-manual-fields {
+    grid-template-columns: 1fr;
   }
 }

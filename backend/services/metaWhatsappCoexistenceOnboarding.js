@@ -6,6 +6,7 @@ const {
 } = require("./metaWhatsAppService");
 
 const COEXISTENCE_FINISH_EVENT = "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+const COEXISTENCE_MANUAL_COMPLETION = "manual_identifiers";
 
 function isCoexistenceOnboardingEnabled(env = process.env) {
   return (
@@ -27,8 +28,15 @@ async function completeCoexistenceOnboarding(input = {}, dependencies = {}) {
   const wabaId = String(input.wabaId || "").trim();
   const phoneNumberId = String(input.phoneNumberId || "").trim();
   const eventType = String(input.eventType || "").trim();
+  const completionMethod = String(input.completionMethod || "").trim();
+  const isManualCompletion = completionMethod === COEXISTENCE_MANUAL_COMPLETION;
+  const hasValidManualIdentifiers = /^\d+$/.test(wabaId) && /^\d+$/.test(phoneNumberId);
 
-  if (!code || !wabaId || eventType !== COEXISTENCE_FINISH_EVENT) {
+  if (
+    !code ||
+    !wabaId ||
+    (isManualCompletion ? !hasValidManualIdentifiers : eventType !== COEXISTENCE_FINISH_EVENT)
+  ) {
     const error = new Error("A valid Coexistence completion event is required");
     error.code = "meta_coexistence_completion_payload_invalid";
     throw error;
@@ -88,7 +96,8 @@ async function completeCoexistenceOnboarding(input = {}, dependencies = {}) {
       isOnBizApp: true,
       platformType: String(selectedPhone.platform_type || ""),
       verifiedAt,
-      signupEventType: eventType,
+      signupEventType: isManualCompletion ? "" : eventType,
+      completionMethod: isManualCompletion ? COEXISTENCE_MANUAL_COMPLETION : "embedded_signup_event",
       appSubscriptionVerified: true,
       appSubscriptionVerifiedAt: verifiedAt,
     },
@@ -97,6 +106,7 @@ async function completeCoexistenceOnboarding(input = {}, dependencies = {}) {
 
 module.exports = {
   COEXISTENCE_FINISH_EVENT,
+  COEXISTENCE_MANUAL_COMPLETION,
   completeCoexistenceOnboarding,
   isCoexistenceOnboardingEnabled,
 };
