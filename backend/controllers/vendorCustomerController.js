@@ -5,6 +5,7 @@ const Transaction = require("../models/Transaction");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
 const VendorCustomerProfile = require("../models/VendorCustomerProfile");
 const {
+  buildCurrentRewardEligibilityMatch,
   summarizeRewardLedgerRowsForVendor,
 } = require("../services/loyaltyService");
 const {
@@ -463,6 +464,7 @@ exports.getVendorCustomer = async (req, res) => {
           type: "EARN",
           remainingPoints: { $gt: 0 },
           expiryDate: { $gt: now },
+          ...buildCurrentRewardEligibilityMatch(now),
         },
       },
       {

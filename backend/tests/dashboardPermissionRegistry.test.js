@@ -13,6 +13,7 @@ const EXPECTED_PERMISSION_IDS = [
   "quick-billing",
   "appointments",
   "enquiries",
+  "staff-attendance",
   "profile",
   "menu-pricing",
   "memberships",
@@ -27,6 +28,7 @@ const EXPECTED_PERMISSION_IDS = [
   "website-analytics",
   "whatsapp-business",
   "whatsapp-marketing",
+  "campaigns",
   "subscription",
 ];
 
@@ -53,9 +55,11 @@ test("protected operation mapping grants supporting APIs only when a candidate i
     ["/api/vendor/dashboard/summary?vendorId=v1", "dashboard"],
     ["/api/vendor/dashboard/profit-loss?vendorId=v1", "profit-loss"],
     ["/api/enquiries/appointments/today?vendorId=v1", "appointments"],
+    ["/api/vendor/attendance/v1/daily?date=2026-12-25", "staff-attendance"],
     ["/api/vendor/inventory/v1/products", "inventory"],
     ["/api/upload?vendorId=v1", "profile"],
     ["/api/vendor/whatsapp-marketing/v1/campaigns", "whatsapp-marketing"],
+    ["/api/vendor/campaigns", "campaigns"],
   ];
   for (const [path, permissionId] of cases) {
     const result = resolveStaffPermission(requestFor(path), [permissionId]);

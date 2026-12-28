@@ -6,6 +6,16 @@ const PAYMENT_METHODS = ["CASH", "UPI", "CARD", "ONLINE"];
 const BENEFIT_SEMANTICS = ["LEGACY_NON_MEMBERSHIP_FLAGS", "MEMBERSHIP_ITEM_FLAGS_V1"];
 const PREPAID_ITEM_SOURCES = ["vendor_price_node", "vendor_menu_node", "custom_package"];
 const PREPAID_ITEM_KINDS = ["SERVICE", "PACKAGE"];
+const WHATSAPP_CONFIRMATION_STATUSES = [
+  "CLAIMED",
+  "ACCEPTED",
+  "SENT",
+  "DELIVERED",
+  "READ",
+  "FAILED",
+  "SKIPPED",
+  "UNKNOWN",
+];
 
 const safeIntegerPaise = {
   type: Number,
@@ -130,6 +140,36 @@ const PlanSnapshotSchema = new mongoose.Schema(
     },
   },
   { _id: false }
+);
+
+const WhatsappConfirmationSchema = new mongoose.Schema(
+  {
+    operationId: { type: String, required: true, trim: true, immutable: true },
+    status: { type: String, enum: WHATSAPP_CONFIRMATION_STATUSES, required: true },
+    senderType: { type: String, enum: ["ynot_meta", "vendor_meta"], default: undefined },
+    senderPhoneNumberId: { type: String, trim: true, default: "" },
+    metaMessageId: { type: String, trim: true, default: "" },
+    createdAt: { type: Date, required: true },
+    claimedAt: { type: Date, default: null },
+    acceptedAt: { type: Date, default: null },
+    sentAt: { type: Date, default: null },
+    deliveredAt: { type: Date, default: null },
+    readAt: { type: Date, default: null },
+    lastStatusAt: { type: Date, default: null },
+    failedAt: { type: Date, default: null },
+    skipReason: { type: String, trim: true, default: "", maxlength: 160 },
+    failureCode: { type: String, trim: true, default: "", maxlength: 80 },
+    failureReason: { type: String, trim: true, default: "", maxlength: 240 },
+    walletDeductionStatus: {
+      type: String,
+      enum: ["PENDING", "DEDUCTED", "FAILED", "NOT_REQUIRED"],
+      default: "PENDING",
+    },
+    walletReference: { type: String, trim: true, default: "", maxlength: 200 },
+    walletDeductedAt: { type: Date, default: null },
+    walletFailureReason: { type: String, trim: true, default: "", maxlength: 240 },
+  },
+  { _id: false, minimize: false }
 );
 
 const CustomerMembershipSchema = new mongoose.Schema(
@@ -312,6 +352,10 @@ const CustomerMembershipSchema = new mongoose.Schema(
         default: null,
       },
     },
+    whatsappConfirmation: {
+      type: WhatsappConfirmationSchema,
+      default: undefined,
+    },
   },
   { timestamps: true }
 );
@@ -374,6 +418,19 @@ CustomerMembershipSchema.index(
     name: "customer_membership_renewal_lineage_unique",
   }
 );
+CustomerMembershipSchema.index(
+  {
+    "whatsappConfirmation.senderPhoneNumberId": 1,
+    "whatsappConfirmation.metaMessageId": 1,
+  },
+  {
+    partialFilterExpression: {
+      "whatsappConfirmation.senderPhoneNumberId": { $type: "string" },
+      "whatsappConfirmation.metaMessageId": { $type: "string" },
+    },
+    name: "membership_whatsapp_webhook_lookup",
+  }
+);
 
 CustomerMembershipSchema.statics.constants = {
   MEMBERSHIP_TYPES,
@@ -382,6 +439,7 @@ CustomerMembershipSchema.statics.constants = {
   BENEFIT_SEMANTICS,
   PREPAID_ITEM_SOURCES,
   PREPAID_ITEM_KINDS,
+  WHATSAPP_CONFIRMATION_STATUSES,
 };
 
 module.exports = mongoose.model("CustomerMembership", CustomerMembershipSchema);

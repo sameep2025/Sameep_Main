@@ -61,6 +61,7 @@ test("V2 uses only approved authenticated APIs and net-collected fields", () => 
   const component = read("app/components/dashboard/AdminDashboardV2.jsx");
   assert.match(component, /\/api\/vendor\/dashboard\/summary/);
   assert.match(component, /\/api\/vendor\/dashboard\/daily-trend/);
+  assert.match(component, /import BusinessInsights from "\.\/BusinessInsights\.jsx"/);
   assert.match(component, /\/api\/enquiries\/appointments\/today/);
   assert.match(component, /getVendorAuthHeaders\(vendorId\)/);
   assert.match(component, /summary\?\.todayNetCollected/);
@@ -171,6 +172,7 @@ test("V2 navigation covers existing destinations and preserves conditional acces
   for (const destination of [
     "appointment-calendar",
     "enquiries-dashboard",
+    "staff-attendance-dashboard",
     "profile-dashboard",
     "membership-plans-dashboard",
     "inventory-dashboard",

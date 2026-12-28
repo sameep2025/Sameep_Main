@@ -14,11 +14,16 @@ const { createWhatsappConnectToken } = require("../utils/whatsappConnectToken");
 const {
   getAppointmentConfirmationSampleData,
   getBillStandardSampleData,
+  getMembershipConfirmationSampleData,
   getMasterTemplate,
   getTemplateBodyParameterTexts,
   getTemplateVariablesInOrder,
   listMasterTemplates,
+  validateMetaTemplateDefinition,
 } = require("../services/whatsappTemplates/masterTemplateLibrary");
+const {
+  provisionMembershipTemplate,
+} = require("../services/whatsappTemplates/membershipTemplateProvisioning");
 const {
   buildMetaTemplatePayload,
   createTemplate,
@@ -440,6 +445,13 @@ function getSampleDataForTemplate(template, config = {}, vendor = {}) {
     });
   }
 
+  if (template.key === "MEMBERSHIP_CONFIRMATION") {
+    return getMembershipConfirmationSampleData({
+      vendorName: config.displayName || vendor.businessName,
+      businessContactNumber: vendor.phone,
+    });
+  }
+
   return {};
 }
 
@@ -526,6 +538,8 @@ function sendTemplateError(res, error) {
     error.code === "meta_template_not_approved" ||
     error.code === "recipient_phone_invalid"
       ? 400
+      : error.code === "meta_template_definition_mismatch"
+      ? 409
       : 500;
 
   return res.status(status).json({
@@ -540,6 +554,8 @@ function sendTemplateError(res, error) {
         ? "This WhatsApp template must be approved before sending a test message."
         : error.code === "recipient_phone_invalid"
         ? "Enter a valid WhatsApp number in international format, for example +919381520396."
+        : error.code === "meta_template_definition_mismatch"
+        ? "An existing Meta template with this name does not match the approved YNOT definition."
         : "Unable to update WhatsApp template setup. Please try again.",
   });
 }
@@ -1159,36 +1175,48 @@ async function submitWhatsappTemplate(req, res) {
     assertConnectedMetaConfig(config);
 
     const existing = getTemplateInstance(config, template.key);
-    const metaTemplateName = existing?.metaTemplateName || getTemplateName(template);
+    const canonicalTemplateName = getTemplateName(template);
+    const metaTemplateName = template.key === "MEMBERSHIP_CONFIRMATION"
+      ? canonicalTemplateName
+      : existing?.metaTemplateName || canonicalTemplateName;
     const accessToken = getDecryptedMetaToken(config);
 
     let metaTemplate = null;
-    if (existing?.metaTemplateName) {
-      metaTemplate = await findTemplateByName({
-        wabaId: config.wabaId,
-        accessToken,
-        name: existing.metaTemplateName,
-      });
-    }
-
-    if (!metaTemplate) {
-      metaTemplate = await findTemplateByName({
-        wabaId: config.wabaId,
-        accessToken,
-        name: metaTemplateName,
-      });
-    }
-
-    if (!metaTemplate) {
-      const payload = buildMetaTemplatePayload({
-        name: metaTemplateName,
+    if (template.key === "MEMBERSHIP_CONFIRMATION") {
+      ({ metaTemplate } = await provisionMembershipTemplate({
         template,
-      });
-      metaTemplate = await createTemplate({
+        metaTemplateName,
         wabaId: config.wabaId,
         accessToken,
-        payload,
-      });
+      }));
+    } else {
+      if (existing?.metaTemplateName) {
+        metaTemplate = await findTemplateByName({
+          wabaId: config.wabaId,
+          accessToken,
+          name: existing.metaTemplateName,
+        });
+      }
+
+      if (!metaTemplate) {
+        metaTemplate = await findTemplateByName({
+          wabaId: config.wabaId,
+          accessToken,
+          name: metaTemplateName,
+        });
+      }
+
+      if (!metaTemplate) {
+        const payload = buildMetaTemplatePayload({
+          name: metaTemplateName,
+          template,
+        });
+        metaTemplate = await createTemplate({
+          wabaId: config.wabaId,
+          accessToken,
+          payload,
+        });
+      }
     }
 
     const templateInstance = makeTemplateInstance({
@@ -1243,7 +1271,10 @@ async function checkWhatsappTemplateStatus(req, res) {
     assertConnectedMetaConfig(config);
 
     const existing = getTemplateInstance(config, template.key);
-    const metaTemplateName = existing?.metaTemplateName || getTemplateName(template);
+    const canonicalTemplateName = getTemplateName(template);
+    const metaTemplateName = template.key === "MEMBERSHIP_CONFIRMATION"
+      ? canonicalTemplateName
+      : existing?.metaTemplateName || canonicalTemplateName;
     const accessToken = getDecryptedMetaToken(config);
     const metaTemplate = await getTemplateStatus({
       wabaId: config.wabaId,
@@ -1269,6 +1300,19 @@ async function checkWhatsappTemplateStatus(req, res) {
         },
         message: "Template has not been submitted to Meta yet.",
       });
+    }
+
+    if (template.key === "MEMBERSHIP_CONFIRMATION") {
+      const validation = validateMetaTemplateDefinition(
+        template,
+        metaTemplate,
+        canonicalTemplateName
+      );
+      if (!validation.ok) {
+        const error = new Error(`Membership template mismatch: ${validation.mismatches.join(", ")}`);
+        error.code = "meta_template_definition_mismatch";
+        throw error;
+      }
     }
 
     const templateInstance = makeTemplateInstance({

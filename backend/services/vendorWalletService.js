@@ -3,6 +3,7 @@ const VendorWallet = require("../models/VendorWallet");
 const VendorWalletLedger = require("../models/VendorWalletLedger");
 const WhatsappBillingDelivery = require("../models/WhatsappBillingDelivery");
 const Enquiry = require("../models/Enquiry");
+const CustomerMembership = require("../models/CustomerMembership");
 
 function isDuplicateKeyError(error) {
   return error?.code === 11000 || String(error?.message || "").includes("E11000");
@@ -315,12 +316,72 @@ async function deductWhatsAppForAppointmentConfirmation({
   }
 }
 
+async function deductWhatsAppForMembershipConfirmation({
+  vendorId,
+  membershipId,
+  operationId,
+  dependencies = {},
+}) {
+  const WalletModel = dependencies.WalletModel || VendorWallet;
+  const LedgerModel = dependencies.LedgerModel || VendorWalletLedger;
+  const MembershipModel = dependencies.CustomerMembershipModel || CustomerMembership;
+  const startSession = dependencies.startSession || (() => mongoose.startSession());
+  const session = await startSession();
+  let balanceAfter = null;
+  let alreadyDeducted = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const membership = await MembershipModel.findOne({
+        _id: membershipId,
+        vendorId,
+        "whatsappConfirmation.operationId": operationId,
+        "whatsappConfirmation.status": {
+          $in: ["ACCEPTED", "SENT", "DELIVERED", "READ"],
+        },
+      }).session(session);
+      if (!membership) throw new Error("Accepted membership confirmation notification not found");
+      if (membership.whatsappConfirmation?.walletDeductedAt) {
+        alreadyDeducted = true;
+        return;
+      }
+
+      const wallet = await WalletModel.findOneAndUpdate(
+        { vendorId, whatsappBalance: { $gt: 0 } },
+        { $inc: { whatsappBalance: -1 } },
+        { new: true, session }
+      );
+      if (!wallet) throw new Error("Insufficient WhatsApp balance");
+      balanceAfter = wallet.whatsappBalance;
+
+      await LedgerModel.create([{
+        vendorId,
+        type: "MEMBERSHIP_MESSAGE",
+        channel: "WHATSAPP",
+        quantity: -1,
+        reference: operationId,
+        balanceAfter,
+      }], { session });
+
+      membership.whatsappConfirmation.walletDeductionStatus = "DEDUCTED";
+      membership.whatsappConfirmation.walletReference = operationId;
+      membership.whatsappConfirmation.walletDeductedAt = new Date();
+      membership.whatsappConfirmation.walletFailureReason = "";
+      await membership.save({ session });
+    });
+    return { alreadyDeducted, balanceAfter };
+  } finally {
+    await session.endSession();
+  }
+}
+
 module.exports = {
   hasAvailableOTPBalance,
   hasAvailableWhatsAppBalance,
   deductWhatsApp,
   deductWhatsAppForBillingDelivery,
   deductWhatsAppForAppointmentConfirmation,
+  deductWhatsAppForMembershipConfirmation,
   deductWhatsAppForEnquiry,
   deductOTP,
 };

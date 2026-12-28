@@ -7,6 +7,7 @@ const { requireVendorAccessFromExistingAuth } = require("../utils/vendorWriteAut
 const requireDashboardAccess = requireVendorAccessFromExistingAuth((req) => req.query.vendorId);
 
 router.get("/summary", requireDashboardAccess, dashboard.getDashboardSummary);
+router.get("/glance-analytics", requireDashboardAccess, dashboard.getGlanceAnalytics);
 router.get("/fy-monthly", requireDashboardAccess, dashboard.getFinancialYearMonthly);
 router.get("/top-services", requireDashboardAccess, dashboard.getTopServices);
 router.get("/daily-trend", requireDashboardAccess, dashboard.getDailyTrend);

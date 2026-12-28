@@ -8,7 +8,7 @@ import { useVendor } from "./context/VendorContext";
 import { API_BASE_URL } from "../config";
 
 function shouldHideFooter(pathname) {
-  return pathname.startsWith("/b/") || pathname.startsWith("/bill/");
+  return pathname.startsWith("/b/") || pathname.startsWith("/bill/") || pathname.startsWith("/campaign/");
 }
 
 function normalizePreviewTemplateKey(value) {

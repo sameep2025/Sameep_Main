@@ -62,6 +62,14 @@ const SAMPLE_FIELD_LABELS = {
   finalPaid: "Final Paid",
   balance: "Loyalty Balance",
   billUrl: "Bill URL",
+  customerName: "Customer Name",
+  membershipPlanName: "Membership Plan",
+  membershipAmountPaid: "Amount Paid",
+  membershipPaymentMode: "Payment Mode",
+  membershipValidFrom: "Valid From",
+  membershipValidUntil: "Valid Until",
+  membershipBenefits: "Membership Benefits",
+  businessContactNumber: "Business Contact Number",
 };
 
 function getVendorAuthToken(vendorId) {

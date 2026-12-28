@@ -506,7 +506,8 @@ test("customer membership routes are vendor-authenticated and isolated from bill
   assert.match(controllerSource, /renewal already exists/i);
   assert.doesNotMatch(controllerSource, /require\(["']\.\.\/models\/Transaction["']\)/);
   assert.doesNotMatch(controllerSource, /require\(["']\.\.\/models\/LoyaltyLedger["']\)/);
-  assert.doesNotMatch(controllerSource, /require\(["'].*Whatsapp|require\(["'].*WhatsApp|MSG91/);
+  assert.match(controllerSource, /membershipWhatsappConfirmationService/);
+  assert.doesNotMatch(controllerSource, /sendMetaTemplateMessage|deductWhatsApp|MSG91/);
   assert.match(billingSource, /CustomerMembership/);
   assert.match(billingSource, /findEffectiveCustomerMembership/);
 });

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const VendorResource = require("../models/VendorResource");
+const StaffAttendance = require("../models/StaffAttendance");
 const StaffIncentivePlan = require("../models/StaffIncentivePlan");
 const StaffSalesEligibilityPlan = require("../models/StaffSalesEligibilityPlan");
 const { getTokenFromRequest } = require("../utils/authMiddleware");
@@ -27,6 +28,12 @@ const {
   serializePlan,
   validateCurrentEffectiveMonth,
 } = require("../services/staffIncentiveService");
+const {
+  StaffAttendanceError,
+  actorFromRequest: attendanceActorFromRequest,
+  getIstDateKey,
+  validateJoiningDate,
+} = require("../services/staffAttendanceService");
 
 function toPublicResource(resource) {
   const row = typeof resource?.toObject === "function" ? resource.toObject() : resource || {};
@@ -47,6 +54,23 @@ function readBillingStylistSelection(value) {
     throw error;
   }
   return value;
+}
+
+function lifecycleActorFromRequest(req) {
+  try {
+    const actor = attendanceActorFromRequest(req);
+    return {
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      actorName: actor.actorName,
+    };
+  } catch (error) {
+    // Programmatic staff creation outside HTTP has no authenticated principal.
+    if (!req.vendorWriteAuth && !req.vendorSessionAuth) {
+      return { actorType: "SYSTEM", actorId: "", actorName: "System" };
+    }
+    throw error;
+  }
 }
 
 exports.getVendorResources = async (req, res) => {
@@ -325,6 +349,9 @@ exports.upsertStaffSalesEligibility = async (req, res) => {
 exports.createVendorResource = async (req, res) => {
   try {
     const { vendorId, name, role, phone } = req.body;
+    const now = new Date();
+    const joiningDate = validateJoiningDate(req.body?.joiningDate, { now });
+    const actor = lifecycleActorFromRequest(req);
     const showInBillingStylistSelection = readBillingStylistSelection(
       req.body?.showInBillingStylistSelection
     );
@@ -334,6 +361,13 @@ exports.createVendorResource = async (req, res) => {
       name,
       role,
       phone,
+      ...(joiningDate ? { joiningDate } : {}),
+      lifecycleHistory: [{
+        status: "Active",
+        effectiveDate: getIstDateKey(now),
+        changedAt: now,
+        changedBy: actor,
+      }],
       ...(showInBillingStylistSelection === undefined
         ? {}
         : { showInBillingStylistSelection }),
@@ -343,7 +377,7 @@ exports.createVendorResource = async (req, res) => {
 
     res.json(resource);
   } catch (err) {
-    res.status(err.statusCode || 500).json({ message: err.message });
+    res.status(err.statusCode || 500).json({ message: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 };
 
@@ -361,10 +395,74 @@ exports.updateVendorResource = async (req, res) => {
       safeUpdates.showInBillingStylistSelection = showInBillingStylistSelection;
     }
 
-    const resource = await VendorResource.findByIdAndUpdate(id, safeUpdates, {
-      new: true,
-      runValidators: true,
-    });
+    const joiningDate = validateJoiningDate(req.body?.joiningDate);
+    let attendanceRevision;
+    let currentResourceForJoining = null;
+    if (joiningDate !== undefined) {
+      currentResourceForJoining = await VendorResource.findById(id)
+        .select("+attendanceRevision status")
+        .lean();
+      if (!currentResourceForJoining) return res.status(404).json({ message: "Staff member not found" });
+      attendanceRevision = Number.isInteger(currentResourceForJoining.attendanceRevision)
+        ? currentResourceForJoining.attendanceRevision
+        : 0;
+      const conflictingAttendance = await StaffAttendance.exists({
+        vendorId: req.vendorOwnedDocument.vendorId,
+        staffResourceId: id,
+        attendanceDate: { $lt: joiningDate },
+      });
+      if (conflictingAttendance) {
+        return res.status(409).json({
+          message: "Date of Joining cannot be later than existing attendance",
+          code: "joining_date_conflicts_with_attendance",
+        });
+      }
+      safeUpdates.joiningDate = joiningDate;
+    }
+
+    const nextStatus = safeUpdates.status;
+    const currentResource = nextStatus && joiningDate === undefined
+      ? await VendorResource.findById(id).select("status").lean()
+      : null;
+    const previousStatus = currentResource?.status || currentResourceForJoining?.status || "Active";
+    let update = safeUpdates;
+    const statusChanged = nextStatus && nextStatus !== previousStatus;
+    if (statusChanged || joiningDate !== undefined) {
+      const now = new Date();
+      update = {
+        $set: safeUpdates,
+        ...(joiningDate !== undefined ? { $inc: { attendanceRevision: 1 } } : {}),
+        ...(statusChanged ? { $push: {
+          lifecycleHistory: {
+            status: nextStatus,
+            effectiveDate: getIstDateKey(now),
+            changedAt: now,
+            changedBy: lifecycleActorFromRequest(req),
+          },
+        } } : {}),
+      };
+    }
+
+    const options = { new: true, runValidators: true };
+    const resource = joiningDate === undefined
+      ? await VendorResource.findByIdAndUpdate(id, update, options)
+      : await VendorResource.findOneAndUpdate(
+        {
+          _id: id,
+          $or: [
+            { attendanceRevision },
+            ...(attendanceRevision === 0 ? [{ attendanceRevision: { $exists: false } }] : []),
+          ],
+        },
+        update,
+        options
+      );
+    if (!resource && joiningDate !== undefined) {
+      return res.status(409).json({
+        message: "Staff attendance changed while Date of Joining was being updated",
+        code: "joining_date_attendance_conflict",
+      });
+    }
 
     if (resource && resource.status === "Inactive") {
       await revokePrincipalSessions({
@@ -376,15 +474,40 @@ exports.updateVendorResource = async (req, res) => {
 
     res.json(resource);
   } catch (err) {
-    res.status(err.statusCode || 500).json({ message: err.message });
+    const status = err instanceof StaffAttendanceError ? err.statusCode : err.statusCode || 500;
+    res.status(status).json({ message: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 };
 
 exports.deleteVendorResource = async (req, res) => {
+  const session = await mongoose.startSession();
   try {
     const { id } = req.params;
-
-    const resource = await VendorResource.findByIdAndDelete(id);
+    let resource = null;
+    await session.withTransaction(async () => {
+      resource = await VendorResource.findOne({
+        _id: id,
+        vendorId: req.vendorOwnedDocument.vendorId,
+      }).select("+attendanceRevision").session(session);
+      if (!resource) return;
+      await VendorResource.updateOne(
+        { _id: resource._id },
+        { $inc: { attendanceRevision: 1 } },
+        { session }
+      );
+      const hasAttendance = await StaffAttendance.exists({
+        vendorId: resource.vendorId,
+        staffResourceId: resource._id,
+      }).session(session);
+      if (hasAttendance) {
+        throw new StaffAttendanceError(
+          "Staff with attendance history cannot be deleted. Deactivate the staff member instead.",
+          "staff_attendance_delete_forbidden",
+          409
+        );
+      }
+      await VendorResource.deleteOne({ _id: resource._id }, { session });
+    });
     if (resource) {
       await revokePrincipalSessions({
         vendorId: resource.vendorId,
@@ -395,6 +518,14 @@ exports.deleteVendorResource = async (req, res) => {
 
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    const status = err instanceof StaffAttendanceError ? err.statusCode : 500;
+    res.status(status).json({ message: err.message, ...(err.code ? { code: err.code } : {}) });
+  } finally {
+    await session.endSession();
   }
+};
+
+exports.activateVendorResource = async (req, res) => {
+  req.body = { ...(req.body || {}), status: "Active" };
+  return exports.updateVendorResource(req, res);
 };

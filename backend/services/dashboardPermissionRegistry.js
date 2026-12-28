@@ -7,6 +7,7 @@ const DASHBOARD_PERMISSION_GROUPS = [
       { id: "quick-billing", label: "Quick Billing" },
       { id: "appointments", label: "Appointments" },
       { id: "enquiries", label: "Enquiries" },
+      { id: "staff-attendance", label: "Staff Attendance" },
     ],
   },
   {
@@ -39,6 +40,7 @@ const DASHBOARD_PERMISSION_GROUPS = [
     permissions: [
       { id: "whatsapp-business", label: "WhatsApp Business" },
       { id: "whatsapp-marketing", label: "WhatsApp Marketing" },
+      { id: "campaigns", label: "Campaigns" },
       { id: "subscription", label: "Subscription" },
     ],
   },
@@ -94,6 +96,8 @@ function permissionCandidatesForRequest(req) {
   if (pathStarts(path, "/api/enquiries/appointments")) return ["appointments", "dashboard"];
   if (pathStarts(path, "/api/enquiries")) return ["enquiries"];
 
+  if (pathStarts(path, "/api/vendor/attendance")) return ["staff-attendance"];
+
   if (pathStarts(path, "/api/billing")) {
     if (path.endsWith("/payments") || path.endsWith("/settlement") || path.endsWith("/outstanding")) {
       return ["quick-billing"];
@@ -138,6 +142,7 @@ function permissionCandidatesForRequest(req) {
   if (pathStarts(path, "/api/site-analytics/vendor")) return ["website-analytics"];
   if (pathStarts(path, "/api/vendor/whatsapp-business")) return ["whatsapp-business"];
   if (pathStarts(path, "/api/vendor/whatsapp-marketing")) return ["whatsapp-marketing"];
+  if (pathStarts(path, "/api/vendor/campaigns")) return ["campaigns"];
   if (pathStarts(path, "/api/vendor/subscription")) return ["subscription"];
 
   if (pathStarts(path, "/api/vendor-menu") ||

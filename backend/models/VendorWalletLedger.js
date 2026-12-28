@@ -9,7 +9,14 @@ const VendorWalletLedgerSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ["PLAN_ALLOCATION", "BILL_MESSAGE", "ENQUIRY_MESSAGE", "OTP_USAGE", "RECHARGE"],
+    enum: [
+      "PLAN_ALLOCATION",
+      "BILL_MESSAGE",
+      "ENQUIRY_MESSAGE",
+      "MEMBERSHIP_MESSAGE",
+      "OTP_USAGE",
+      "RECHARGE",
+    ],
     required: true,
   },
   channel: {
@@ -46,6 +53,18 @@ VendorWalletLedgerSchema.index(
       type: "OTP_USAGE",
       reference: { $type: "string", $gt: "" },
     },
+  }
+);
+VendorWalletLedgerSchema.index(
+  { vendorId: 1, channel: 1, reference: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      channel: "WHATSAPP",
+      type: "MEMBERSHIP_MESSAGE",
+      reference: { $type: "string", $gt: "" },
+    },
+    name: "membership_whatsapp_wallet_reference_unique",
   }
 );
 

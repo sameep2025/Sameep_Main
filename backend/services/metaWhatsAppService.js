@@ -819,7 +819,7 @@ async function findTemplateByName({ wabaId, accessToken, name }) {
       },
       params: {
         name: templateName,
-        fields: "id,name,status,category,language,rejected_reason",
+        fields: "id,name,status,category,language,rejected_reason,components",
       },
     });
 
@@ -844,7 +844,7 @@ async function getTemplateById({ templateId, accessToken }) {
   try {
     const response = await axios.get(graphUrl(id), {
       headers: { Authorization: `Bearer ${accessToken}` },
-      params: { fields: "id,name,status,category,language,rejected_reason" },
+      params: { fields: "id,name,status,category,language,rejected_reason,components" },
     });
     return response.data || null;
   } catch (error) {

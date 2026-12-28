@@ -1,6 +1,7 @@
 const TEMPLATE_PURPOSES = {
   BILLING: "billing",
   APPOINTMENT: "appointment",
+  MEMBERSHIP: "membership",
   MARKETING: "marketing",
 };
 
@@ -112,6 +113,42 @@ const YNOT_TEMPLATE_VARIABLES = {
     description: "Business phone number for appointment changes.",
     sourceField: "businessContactNumber",
   },
+  MEMBERSHIP_PLAN_NAME: {
+    key: "MEMBERSHIP_PLAN_NAME",
+    displayName: "Membership Plan",
+    description: "Purchased membership plan name.",
+    sourceField: "membershipPlanName",
+  },
+  MEMBERSHIP_AMOUNT_PAID: {
+    key: "MEMBERSHIP_AMOUNT_PAID",
+    displayName: "Amount Paid",
+    description: "Actual amount recorded for the membership purchase.",
+    sourceField: "membershipAmountPaid",
+  },
+  MEMBERSHIP_PAYMENT_MODE: {
+    key: "MEMBERSHIP_PAYMENT_MODE",
+    displayName: "Payment Mode",
+    description: "Payment method recorded for the membership purchase.",
+    sourceField: "membershipPaymentMode",
+  },
+  MEMBERSHIP_VALID_FROM: {
+    key: "MEMBERSHIP_VALID_FROM",
+    displayName: "Valid From",
+    description: "Membership activation date formatted in IST.",
+    sourceField: "membershipValidFrom",
+  },
+  MEMBERSHIP_VALID_UNTIL: {
+    key: "MEMBERSHIP_VALID_UNTIL",
+    displayName: "Valid Until",
+    description: "Membership expiry date formatted in IST.",
+    sourceField: "membershipValidUntil",
+  },
+  MEMBERSHIP_BENEFITS: {
+    key: "MEMBERSHIP_BENEFITS",
+    displayName: "Membership Benefits",
+    description: "Compact summary of the purchased membership benefits.",
+    sourceField: "membershipBenefits",
+  },
 };
 
 const MASTER_TEMPLATES = {
@@ -191,6 +228,50 @@ const MASTER_TEMPLATES = {
       },
     ],
   },
+  MEMBERSHIP_CONFIRMATION: {
+    key: "MEMBERSHIP_CONFIRMATION",
+    metaTemplateName: "membership_confirmation",
+    displayName: "Membership Confirmation",
+    description: "Utility confirmation for a successful new membership purchase.",
+    purpose: TEMPLATE_PURPOSES.MEMBERSHIP,
+    metaCategory: META_TEMPLATE_CATEGORIES.UTILITY,
+    language: "en",
+    version: 1,
+    active: true,
+    variables: [
+      "CUSTOMER_NAME",
+      "VENDOR_NAME",
+      "MEMBERSHIP_PLAN_NAME",
+      "MEMBERSHIP_AMOUNT_PAID",
+      "MEMBERSHIP_PAYMENT_MODE",
+      "MEMBERSHIP_VALID_FROM",
+      "MEMBERSHIP_VALID_UNTIL",
+      "MEMBERSHIP_BENEFITS",
+      "BUSINESS_CONTACT_NUMBER",
+    ],
+    components: [
+      { type: "HEADER", format: "TEXT", text: "Membership Confirmation" },
+      {
+        type: "BODY",
+        text:
+          "Dear {{1}},\n\nYour membership at {{2}} has been successfully confirmed.\n\n*Membership:* {{3}}\n*Amount Paid:* Rs. {{4}}\n*Payment Mode:* {{5}}\n*Valid From:* {{6}}\n*Valid Until:* {{7}}\n*Membership Benefits:* {{8}}\n\nFor any assistance regarding your membership, please contact {{9}}.\n\nThank you for choosing us.",
+        example: {
+          body_text: [[
+            "Priya Sharma",
+            "Elegance Salon",
+            "Premium Membership",
+            "5,000",
+            "UPI",
+            "27 Dec 2026",
+            "26 Dec 2027",
+            "20% discount on eligible services",
+            "+91 9876543210",
+          ]],
+        },
+      },
+      { type: "FOOTER", text: "Powered by YNOT" },
+    ],
+  },
 };
 
 function clone(value) {
@@ -254,6 +335,50 @@ function getAppointmentConfirmationSampleData({ vendorName, businessContactNumbe
   };
 }
 
+function getMembershipConfirmationSampleData({ vendorName, businessContactNumber } = {}) {
+  return {
+    customerName: "Priya Sharma",
+    vendorName: String(vendorName || "").trim() || "Elegance Salon",
+    membershipPlanName: "Premium Membership",
+    membershipAmountPaid: "5,000",
+    membershipPaymentMode: "UPI",
+    membershipValidFrom: "27 Dec 2026",
+    membershipValidUntil: "26 Dec 2027",
+    membershipBenefits: "20% discount on eligible services",
+    businessContactNumber:
+      String(businessContactNumber || "").trim() || "+91 9876543210",
+  };
+}
+
+function validateMetaTemplateDefinition(template, metaTemplate, expectedName) {
+  const actualName = String(metaTemplate?.name || "").trim();
+  const actualLanguage = String(metaTemplate?.language || "").trim();
+  const actualCategory = String(metaTemplate?.category || "").trim().toUpperCase();
+  const expectedComponents = Array.isArray(template?.components) ? template.components : [];
+  const actualComponents = Array.isArray(metaTemplate?.components) ? metaTemplate.components : [];
+  const componentMatches = expectedComponents.length === actualComponents.length &&
+    expectedComponents.every((expected, index) => {
+      const actual = actualComponents[index] || {};
+      return (
+        String(actual.type || "").toUpperCase() === String(expected.type || "").toUpperCase() &&
+        String(actual.format || "").toUpperCase() === String(expected.format || "").toUpperCase() &&
+        String(actual.text || "") === String(expected.text || "")
+      );
+    });
+
+  const mismatches = [];
+  if (actualName !== String(expectedName || template?.metaTemplateName || "").trim()) {
+    mismatches.push("name");
+  }
+  if (actualLanguage !== String(template?.language || "").trim()) mismatches.push("language");
+  if (actualCategory !== String(template?.metaCategory || "").trim().toUpperCase()) {
+    mismatches.push("category");
+  }
+  if (!componentMatches) mismatches.push("components");
+
+  return { ok: mismatches.length === 0, mismatches };
+}
+
 function getTemplateBodyParameterTexts(key, data = {}) {
   return getVariableSourceFieldsInOrder(key).map((sourceField) =>
     String(data[sourceField] ?? "")
@@ -267,10 +392,12 @@ module.exports = {
   YNOT_TEMPLATE_VARIABLES,
   getBillStandardSampleData,
   getAppointmentConfirmationSampleData,
+  getMembershipConfirmationSampleData,
   getMasterTemplate,
   getTemplateBodyParameterTexts,
   getTemplateExampleValuesInOrder,
   getTemplateVariablesInOrder,
   getVariableSourceFieldsInOrder,
   listMasterTemplates,
+  validateMetaTemplateDefinition,
 };

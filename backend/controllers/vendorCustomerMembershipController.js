@@ -15,6 +15,9 @@ const {
 } = require("../services/prepaidMembershipCapability");
 const { refreshLifecycleForCustomer } = require("../services/prepaidMembershipLifecycleService");
 const {
+  scheduleMembershipConfirmation,
+} = require("../services/membershipWhatsappConfirmationService");
+const {
   getEffectiveEligibleMenuItemIds,
   getEligibleServicesForMembership,
   loadMembershipEligibleServiceMap,
@@ -468,6 +471,20 @@ async function findOrCreateCustomer(fullNumber, session) {
   return customer[0];
 }
 
+function scheduleNewMembershipConfirmation({ membershipId, replayed, schedule = scheduleMembershipConfirmation }) {
+  if (replayed || !membershipId) return false;
+  try {
+    schedule(membershipId);
+    return true;
+  } catch (notificationError) {
+    console.error("Membership WhatsApp confirmation scheduling failed", {
+      membershipId: String(membershipId),
+      code: String(notificationError?.code || "membership_whatsapp_schedule_failed"),
+    });
+    return false;
+  }
+}
+
 async function lookupCustomer(req, res) {
   try {
     const vendorId = getAuthorizedVendorId(req);
@@ -675,6 +692,10 @@ async function activateMembership(req, res) {
     const walletObject = typeof createdWallet?.toObject === "function"
       ? createdWallet.toObject()
       : createdWallet;
+    scheduleNewMembershipConfirmation({
+      membershipId: membershipObject?._id,
+      replayed,
+    });
     if (membershipObject.membershipType === "DISCOUNT") {
       return res.status(201).json({
         success: true,
@@ -1269,6 +1290,7 @@ module.exports = {
     serializeMembership,
     refreshLifecycleForCustomer,
     getMembershipSort,
+    scheduleNewMembershipConfirmation,
     DURATION_MONTHS,
     PAYMENT_METHODS,
   },

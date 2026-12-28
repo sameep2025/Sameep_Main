@@ -43,7 +43,7 @@ const VendorCustomerProfileSchema = new mongoose.Schema(
     },
     associationSource: {
       type: String,
-      enum: ["BILLING", "EXCEL_IMPORT", "MEMBERSHIP", "APPOINTMENT", "MANUAL", "LEGACY"],
+      enum: ["BILLING", "EXCEL_IMPORT", "MEMBERSHIP", "APPOINTMENT", "MANUAL", "CAMPAIGN", "LEGACY"],
       default: undefined,
     },
     sourceImportBatchId: {

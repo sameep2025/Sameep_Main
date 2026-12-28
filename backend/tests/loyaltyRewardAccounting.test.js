@@ -4,7 +4,9 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
+  buildCurrentRewardEligibilityMatch,
   getRewardExpiryDate,
+  isRewardCurrentlyValid,
   sortRewardCreditBuckets,
   summarizeRewardLedgerRowsForVendor,
 } = require("../services/loyaltyService");
@@ -162,6 +164,88 @@ test("FIFO bucket ordering consumes expiring credits before non-expiring credits
   assert.equal(buckets[0].type, "REDEEM_REVERSAL");
   assert.equal(buckets[1].remainingPoints, 80);
   assert.equal(buckets[2].expiryDate, null);
+});
+
+test("future campaign credits count as awarded but not currently available or expiring", () => {
+  const now = new Date("2026-12-31T18:29:59.999Z");
+  const futureCredit = {
+    vendorId,
+    sourceType: "CAMPAIGN",
+    type: "EARN",
+    points: 75,
+    remainingPoints: 75,
+    validFrom: "2026-12-31T18:30:00.000Z",
+    expiryDate: "2027-01-07T18:29:59.999Z",
+  };
+
+  const beforeBoundary = summary([futureCredit], now);
+  assert.equal(beforeBoundary.totalEarnedPoints, 75);
+  assert.equal(beforeBoundary.availablePoints, 0);
+  assert.equal(beforeBoundary.expiringSoonPoints, 0);
+  assert.deepEqual(beforeBoundary.expiryBatches, []);
+  assert.equal(isRewardCurrentlyValid(futureCredit, now), false);
+
+  const atBoundary = summary([futureCredit], new Date("2026-12-31T18:30:00.000Z"));
+  assert.equal(atBoundary.totalEarnedPoints, 75);
+  assert.equal(atBoundary.availablePoints, 75);
+  assert.equal(isRewardCurrentlyValid(futureCredit, new Date("2026-12-31T18:30:00.000Z")), true);
+});
+
+test("mixed campaign validity periods separate awarded, available, and expired points", () => {
+  const now = new Date("2027-01-10T00:00:00.000Z");
+  const row = summary([
+    {
+      sourceType: "CAMPAIGN",
+      type: "EARN",
+      points: 20,
+      remainingPoints: 20,
+      validFrom: "2027-01-01T00:00:00.000Z",
+      expiryDate: "2027-01-20T00:00:00.000Z",
+    },
+    {
+      sourceType: "CAMPAIGN",
+      type: "EARN",
+      points: 30,
+      remainingPoints: 30,
+      validFrom: "2027-02-01T00:00:00.000Z",
+      expiryDate: "2027-02-20T00:00:00.000Z",
+    },
+    {
+      sourceType: "CAMPAIGN",
+      type: "EARN",
+      points: 40,
+      remainingPoints: 40,
+      validFrom: "2026-12-01T00:00:00.000Z",
+      expiryDate: "2027-01-09T23:59:59.999Z",
+    },
+    { type: "EARN", points: 10, remainingPoints: 10, expiryDate: null },
+  ], now);
+
+  assert.equal(row.totalEarnedPoints, 100);
+  assert.equal(row.availablePoints, 30);
+  assert.equal(row.totalExpiredPoints, 40);
+});
+
+test("current reward query preserves missing validFrom compatibility", () => {
+  const now = new Date("2027-01-01T00:00:00.000Z");
+  assert.deepEqual(buildCurrentRewardEligibilityMatch(now), {
+    $and: [
+      {
+        $or: [
+          { validFrom: null },
+          { validFrom: { $exists: false } },
+          { validFrom: { $lte: now } },
+        ],
+      },
+      {
+        $or: [
+          { expiryDate: null },
+          { expiryDate: { $exists: false } },
+          { expiryDate: { $gte: now } },
+        ],
+      },
+    ],
+  });
 });
 
 test("billing, customer search, and customer portal use the shared reward-balance service", () => {

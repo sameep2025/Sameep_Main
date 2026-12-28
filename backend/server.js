@@ -82,9 +82,12 @@ const {
 } = require("./services/whatsappMarketingCampaignWorker");
 const customerPortalRoutes = require("./routes/customerPortalRoutes");
 const publicVendorHighlightsRoutes = require("./routes/publicVendorHighlightsRoutes");
+const publicCampaignRoutes = require("./routes/publicCampaignRoutes");
 const vendorSubscriptionRoutes = require("./routes/vendorSubscriptionRoutes");
 const vendorInventoryRoutes = require("./routes/vendorInventoryRoutes");
 const vendorExpenseRoutes = require("./routes/vendorExpenseRoutes");
+const vendorAttendanceRoutes = require("./routes/vendorAttendanceRoutes");
+const customerAcquisitionCampaignRoutes = require("./routes/customerAcquisitionCampaignRoutes");
 
 const vendorPriceNodeRoutes = require(
   path.resolve(__dirname, "routes", "vendorPriceNodeRoutes")
@@ -149,6 +152,9 @@ app.use((req, res, next) => {
 // Meta must receive the untouched bytes before the universal JSON parser.
 app.use("/api/webhooks/meta", metaWhatsappWebhookRoutes);
 
+// Public campaign payloads are intentionally much smaller than general APIs.
+app.use("/api/public/campaigns", express.json({ limit: "32kb", strict: true }), publicCampaignRoutes);
+
 // --------------------
 // Body parsing
 // --------------------
@@ -197,6 +203,8 @@ app.use("/api/setup-progress", setupProgressRoutes);
 app.use("/api/vendor-flow", vendorFlowRoutes);
 app.use("/api/vendor/whatsapp-business", vendorWhatsappBusinessRoutes);
 app.use("/api/vendor/whatsapp-marketing", vendorWhatsappMarketingRoutes);
+// Keep static vendor modules ahead of the legacy /api/vendor/:vendorId route.
+app.use("/api/vendor/campaigns", customerAcquisitionCampaignRoutes);
 app.use("/api", require("./routes/vendorFlowRoutes"));
 app.use("/api/billing", billingRoutes);
 app.use("/api/loyalty", loyaltyRoutes);
@@ -224,6 +232,7 @@ app.use("/api/vendor/prepaid-wallets", vendorPrepaidWalletRoutes);
 app.use("/api/vendor/subscription", vendorSubscriptionRoutes);
 app.use("/api/vendor/inventory", vendorInventoryRoutes);
 app.use("/api/vendor/expenses", vendorExpenseRoutes);
+app.use("/api/vendor/attendance", vendorAttendanceRoutes);
 // Vendor Dashboard APIs
 app.use("/api/vendor/dashboard", require("./routes/vendorDashboardRoutes"));
 app.use("/api/vendor/dashboard", require("./routes/customerAnalyticsRoutes"));

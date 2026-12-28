@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   LuBadgePercent,
+  LuCalendarCheck,
   LuCalendar,
   LuChartNoAxesCombined,
   LuChevronLeft,
@@ -31,8 +32,10 @@ import { getBusinessInitials } from "./dashboardV2Utils.mjs";
 
 const NAV_ICONS = {
   analytics: LuChartNoAxesCombined,
+  attendance: LuCalendarCheck,
   billing: LuReceipt,
   calendar: LuCalendar,
+  campaigns: LuMegaphone,
   customers: LuUserRoundSearch,
   enquiries: LuMessageCircle,
   expenses: LuWallet,

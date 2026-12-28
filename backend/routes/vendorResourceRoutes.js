@@ -15,6 +15,7 @@ const {
   getDashboardPermissionRegistry,
   getStaffAccessPermissions,
   updateStaffAccessPermissions,
+  activateVendorResource,
 } = require("../controllers/vendorResourceController");
 const VendorResource = require("../models/VendorResource");
 const {
@@ -76,18 +77,6 @@ router.put(
 );
 router.put("/:id", requireOwnedDocumentVendorAccess(VendorResource), updateVendorResource);
 router.delete("/:id", requireOwnedDocumentVendorAccess(VendorResource), deleteVendorResource);
-router.put("/:id/activate", requireOwnedDocumentVendorAccess(VendorResource), async (req, res) => {
-  try {
-    const resource = await VendorResource.findByIdAndUpdate(
-      req.params.id,
-      { status: "Active" },
-      { new: true }
-    );
-
-    res.json(resource);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+router.put("/:id/activate", requireOwnedDocumentVendorAccess(VendorResource), activateVendorResource);
 
 module.exports = router;

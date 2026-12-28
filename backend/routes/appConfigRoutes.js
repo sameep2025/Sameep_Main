@@ -20,6 +20,11 @@ const {
   normalizeWhatsAppAppointmentConfig,
   validateWhatsAppAppointmentConfig,
 } = require("../utils/whatsappAppointmentConfig");
+const {
+  getStoredWhatsAppMembershipConfig,
+  normalizeWhatsAppMembershipConfig,
+  validateWhatsAppMembershipConfig,
+} = require("../utils/whatsappMembershipConfig");
 const { deleteS3ObjectByKey } = require("../utils/s3Upload");
 const {
   buildPublicPromotionalPosters,
@@ -229,6 +234,14 @@ router.get("/whatsapp-appointment", requireAdminAuth, async (req, res) => {
   }
 });
 
+router.get("/whatsapp-membership", requireAdminAuth, async (req, res) => {
+  try {
+    res.json(await getStoredWhatsAppMembershipConfig());
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // POST to update admin passcode
 // Body: { adminPasscode: string } (must be 4-digit string)
 router.post("/admin-passcode", requireAdminAuth, async (req, res) => {
@@ -309,6 +322,25 @@ router.post("/whatsapp-appointment", requireAdminAuth, async (req, res) => {
     res.json(normalizeWhatsAppAppointmentConfig(updated.value, { configured: true }));
   } catch (err) {
     res.status(400).json({ message: err.message || "Failed to save appointment WhatsApp configuration" });
+  }
+});
+
+router.post("/whatsapp-membership", requireAdminAuth, async (req, res) => {
+  try {
+    const validation = validateWhatsAppMembershipConfig(req.body);
+    if (!validation.ok) return res.status(400).json({ message: validation.message });
+
+    const updated = await AppConfig.findOneAndUpdate(
+      { key: "whatsAppMembershipConfig" },
+      { key: "whatsAppMembershipConfig", value: validation.config },
+      { new: true, upsert: true }
+    ).lean();
+
+    return res.json(normalizeWhatsAppMembershipConfig(updated.value, { configured: true }));
+  } catch (err) {
+    return res.status(400).json({
+      message: err.message || "Failed to save membership WhatsApp configuration",
+    });
   }
 });
 

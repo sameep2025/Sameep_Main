@@ -6,6 +6,7 @@ import {
   formatIncentiveEffectiveMonth,
   getStaffIncentiveCardDisplay,
 } from "./staffIncentiveDisplay.mjs";
+import { getIstDateKey } from "./staffAttendanceUi.mjs";
 import "./MyStylists.css";
 
 const API_BASE_URL =
@@ -16,6 +17,7 @@ const EMPTY_FORM = {
   name: "",
   phone: "",
   role: "",
+  joiningDate: "",
   showInBillingStylistSelection: true,
   quickLoginPasscode: "",
   monthlySalary: "",
@@ -39,6 +41,19 @@ function planToForm(stylist) {
 
 function formatAmount(value) {
   return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+function formatStaffDate(value) {
+  if (!value) return "Not available";
+  const dateKey = String(value).slice(0, 10);
+  const [year, month, day] = dateKey.split("-").map(Number);
+  if (!year || !month || !day) return "Not available";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 export default function MyStylists({
@@ -164,6 +179,7 @@ export default function MyStylists({
       name: stylist?.name || "",
       phone: stylist?.phone || "",
       role: stylist?.role || "",
+      joiningDate: stylist?.joiningDate || "",
       showInBillingStylistSelection: stylist?.showInBillingStylistSelection !== false,
       quickLoginPasscode: "",
       ...planToForm(stylist),
@@ -212,6 +228,7 @@ export default function MyStylists({
             name: formData.name.trim(),
             phone: formData.phone.trim(),
             role: formData.role.trim(),
+            ...(formData.joiningDate ? { joiningDate: formData.joiningDate } : {}),
             showInBillingStylistSelection: formData.showInBillingStylistSelection,
             ...(isEditing ? {} : { vendorId }),
           }),
@@ -552,6 +569,13 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                 <strong>{stylist.role || "-"}</strong>
               </p>
               <p className="stylist-meta">
+                <span>Date of Joining</span>
+                <span className="stylist-meta-value">
+                  <strong>{formatStaffDate(stylist.joiningDate || stylist.createdAt)}</strong>
+                  {!stylist.joiningDate ? <small>Using staff creation date</small> : null}
+                </span>
+              </p>
+              <p className="stylist-meta">
                 <span>Monthly Salary</span>
                 <strong>{cardPlan ? `₹${formatAmount(cardPlan.monthlySalary)}` : "Not configured"}</strong>
               </p>
@@ -651,6 +675,21 @@ const handleToggleStatus = async (stylistId, currentStatus) => {
                   onChange={(event) => handleChange("role", event.target.value)}
                   placeholder="Enter designation"
                 />
+              </label>
+
+              <label className="stylist-field">
+                <span>Date of Joining <small>(optional)</small></span>
+                <input
+                  type="date"
+                  max={getIstDateKey()}
+                  value={formData.joiningDate}
+                  onChange={(event) => handleChange("joiningDate", event.target.value)}
+                />
+                <small className="stylist-field-help">
+                  {editingStylist && !editingStylist.joiningDate
+                    ? `Currently using staff creation date: ${formatStaffDate(editingStylist.createdAt)}`
+                    : "Leave blank to use the staff creation date."}
+                </small>
               </label>
 
               <label className="stylist-billing-selection-field">

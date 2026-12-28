@@ -41,6 +41,32 @@ function isUnexpired(row, now = new Date()) {
   return !isExpired(row, now);
 }
 
+function isRewardCurrentlyValid(row, now = new Date()) {
+  const validFrom = toDateOrNull(row?.validFrom);
+  return !validFrom || validFrom <= now;
+}
+
+function buildCurrentRewardEligibilityMatch(now = new Date()) {
+  return {
+    $and: [
+      {
+        $or: [
+          { validFrom: null },
+          { validFrom: { $exists: false } },
+          { validFrom: { $lte: now } },
+        ],
+      },
+      {
+        $or: [
+          { expiryDate: null },
+          { expiryDate: { $exists: false } },
+          { expiryDate: { $gte: now } },
+        ],
+      },
+    ],
+  };
+}
+
 function getRewardCreditRemaining(row) {
   return Math.max(toNumber(row?.remainingPoints), 0);
 }
@@ -118,6 +144,8 @@ function summarizeRewardLedgerRowsByVendor({
       group.totalEarnedPoints += earnedPoints;
 
       if (remainingPoints <= 0) return;
+
+      if (!isRewardCurrentlyValid(row, now)) return;
 
       if (expiryDate && expiryDate < now) {
         group.totalExpiredPoints += remainingPoints;
@@ -270,14 +298,7 @@ async function findConsumableRewardBuckets({
         "metadata.legacyNoAllocationRestoration": true,
       },
     ],
-    $and: [
-      {
-        $or: [
-          { expiryDate: null },
-          { expiryDate: { $gte: now } },
-        ],
-      },
-    ],
+    ...buildCurrentRewardEligibilityMatch(now),
   });
 
   if (session && typeof query.session === "function") query.session(session);
@@ -287,7 +308,7 @@ async function findConsumableRewardBuckets({
     : query;
   const buckets = await sortedQuery;
   return buckets
-    .filter((bucket) => isUnexpired(bucket, now))
+    .filter((bucket) => isRewardCurrentlyValid(bucket, now) && isUnexpired(bucket, now))
     .sort(sortRewardCreditBuckets);
 }
 
@@ -298,6 +319,8 @@ module.exports = {
   getRewardExpiryDate,
   getRewardCreditCap,
   getRewardCreditRemaining,
+  buildCurrentRewardEligibilityMatch,
+  isRewardCurrentlyValid,
   sortRewardCreditBuckets,
   summarizeRewardLedgerRowsByVendor,
   summarizeRewardLedgerRowsForVendor,

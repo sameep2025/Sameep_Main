@@ -34,7 +34,9 @@ import WhatsappBusinessDashboard from "../components/dashboard/WhatsappBusinessD
 import WhatsappMarketingDashboard from "../components/dashboard/WhatsappMarketingDashboard";
 import MembershipPlansDashboard from "../components/dashboard/MembershipPlansDashboard";
 import InventoryDashboard from "../components/dashboard/InventoryDashboard";
+import StaffAttendanceDashboard from "../components/dashboard/StaffAttendanceDashboard";
 import ExpenseManagementDashboard from "../components/dashboard/ExpenseManagementDashboard";
+import CampaignDashboard from "../components/dashboard/CampaignDashboard";
 import ProfitLossDashboard from "../components/dashboard/ProfitLossDashboard";
 import OutstandingPayments from "../components/dashboard/OutstandingPayments";
 import AdminDashboardV2 from "../components/dashboard/AdminDashboardV2.jsx";
@@ -6862,6 +6864,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       id: "daily-operations",
       label: "Daily Operations",
       items: [
+        { id: "staff-attendance", label: "Staff Attendance", icon: "attendance", onSelect: () => setViewMode("staff-attendance-dashboard") },
         { id: "quick-billing", label: "Quick Billing", icon: "billing", onSelect: enterVendorBilling },
         { id: "appointments", label: "Appointments", icon: "calendar", onSelect: () => setViewMode("appointment-calendar") },
         { id: "enquiries", label: "Enquiries", icon: "enquiries", onSelect: () => setViewMode("enquiries-dashboard") },
@@ -6915,6 +6918,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       items: [
         { id: "whatsapp-business", label: "WhatsApp Business", icon: "whatsapp", onSelect: () => setViewMode("whatsapp-business-dashboard") },
         { id: "whatsapp-marketing", label: "WhatsApp Marketing", icon: "marketing", onSelect: () => setViewMode("whatsapp-marketing-dashboard") },
+        { id: "campaigns", label: "Campaigns", icon: "campaigns", onSelect: () => setViewMode("campaigns-dashboard") },
         { id: "subscription", label: "Subscription", icon: "subscription", onSelect: () => setViewMode("subscription-dashboard") },
         ...(canManageQuickLoginPasscode
           ? [{ id: "quick-login-passcode", label: "Quick Login Passcode", icon: "passcode", onSelect: openQuickLoginPasscodeSettings }]
@@ -6923,11 +6927,15 @@ function ExploreContent({ onReady, onOpenServices }) {
     },
   ];
   const isStaffDashboardSession = vendorSessionPrincipal === "STAFF";
-  const dashboardNavigationGroups = applyDashboardPermissions(
+  const permissionAwareDashboardGroups = applyDashboardPermissions(
     baseDashboardNavigationGroups,
     staffDashboardPermissions,
     isStaffDashboardSession
   );
+  const dashboardNavigationGroups = permissionAwareDashboardGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => item.id !== "campaigns" || !item.locked),
+  }));
   const staffDashboardOverviewAllowed = !isStaffDashboardSession ||
     hasDashboardPermission(staffDashboardPermissions, "dashboard");
   const canCollectOutstanding = !isStaffDashboardSession ||
@@ -6953,6 +6961,7 @@ function ExploreContent({ onReady, onOpenServices }) {
       "website-analytics-dashboard": "website-analytics",
       "whatsapp-business-dashboard": "whatsapp-business",
       "whatsapp-marketing-dashboard": "whatsapp-marketing",
+      "campaigns-dashboard": "campaigns",
       "subscription-dashboard": "subscription",
     };
     let requiredPermission = viewPermissions[viewMode] || "";
@@ -9323,6 +9332,15 @@ function ExploreContent({ onReady, onOpenServices }) {
         </div>
       )}
 
+      {viewMode === "staff-attendance-dashboard" && (
+        <div className="new-dashboard-overlay">
+          <div className="new-dashboard-shell">
+            {renderDashboardHeader("Staff Attendance", () => setViewMode("new-dashboard"))}
+            <StaffAttendanceDashboard key={vendorId} vendorId={vendorId} />
+          </div>
+        </div>
+      )}
+
       {viewMode === "stylists-dashboard" && hrEnabled && (
         <div className="new-dashboard-overlay">
           <div className="new-dashboard-shell">
@@ -9417,6 +9435,15 @@ function ExploreContent({ onReady, onOpenServices }) {
             {renderDashboardHeader("WhatsApp Marketing", () => setViewMode("new-dashboard"))}
 
             <WhatsappMarketingDashboard vendorId={vendorId} />
+          </div>
+        </div>
+      )}
+
+      {viewMode === "campaigns-dashboard" && (
+        <div className="new-dashboard-overlay">
+          <div className="new-dashboard-shell">
+            {renderDashboardHeader("Campaigns", () => setViewMode("new-dashboard"))}
+            <CampaignDashboard vendorId={vendorId} loyaltyEnabled={loyaltyEnabled} />
           </div>
         </div>
       )}

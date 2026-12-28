@@ -13,6 +13,7 @@ import { API_BASE_URL } from "../../../config";
 import { getVendorAuthHeaders } from "../../utils/vendorAuth";
 import RevenueTrendChart from "./RevenueTrendChart.jsx";
 import MonthEndForecastCard from "./MonthEndForecastCard.jsx";
+import BusinessInsights from "./BusinessInsights.jsx";
 import { normalizeTrendPoint } from "./revenueAnalytics.mjs";
 import {
   buildYesterdayComparison,
@@ -325,6 +326,10 @@ export default function AdminDashboardV2({
           <article><LuTrendingUp aria-hidden="true" /><span>Month Payment Collections</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(monthNetCollected, (value) => currency.format(value))}</strong></article>
           <article><LuIndianRupee aria-hidden="true" /><span>Average Bill Value</span><strong>{visibleSummaryStatus === "loading" ? "..." : formatMetric(averageBillValue, (value) => currency.format(value))}</strong></article>
         </section> : null}
+
+        {permissionsLoaded && overviewAllowed ? (
+          <BusinessInsights key={vendorId} active={active} vendorId={vendorId} />
+        ) : null}
 
         {permissionsLoaded && overviewAllowed && profitLossAction ? <MonthEndForecastCard
           active={active}

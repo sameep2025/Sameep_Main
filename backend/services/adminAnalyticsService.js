@@ -3,6 +3,7 @@ const Customer = require("../models/Customer");
 const DummyCategory = require("../models/dummyCategory");
 const DummyVendor = require("../models/DummyVendor");
 const LoyaltyLedger = require("../models/LoyaltyLedger");
+const { buildCurrentRewardEligibilityMatch } = require("./loyaltyService");
 const VendorSubscription = require("../models/VendorSubscription");
 const {
   buildCreatedAtMatch,
@@ -605,7 +606,7 @@ async function getRewardsAnalytics({ period, month, vendorStatus } = {}) {
         $match: {
           type: "EARN",
           remainingPoints: { $gt: 0 },
-          $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }],
+          ...buildCurrentRewardEligibilityMatch(now),
         },
       },
       {
