@@ -59,13 +59,12 @@ export function validateCampaignForm(form, { loyaltyEnabled = true } = {}) {
   return "";
 }
 
-export function campaignPayload(form, { editing, locked } = {}) {
+export function campaignPayload(form) {
   const common = {
     name: String(form.name || "").normalize("NFKC").trim(),
     description: String(form.description || "").normalize("NFKC").trim(),
     registrationEndDate: form.registrationEndDate,
   };
-  if (editing && locked) return common;
   return {
     ...common,
     registrationStartDate: form.registrationStartDate,

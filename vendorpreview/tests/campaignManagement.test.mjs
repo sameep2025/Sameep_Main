@@ -47,13 +47,24 @@ test("campaign form supports independent date ranges and approved reward validat
   }), { loyaltyEnabled: false }), /enable loyalty/i);
 });
 
-test("new campaigns default WhatsApp off and locked updates omit immutable reward fields", () => {
+test("new campaigns default WhatsApp off and edits retain the full editable configuration", () => {
   assert.equal(campaignToForm(null).whatsappConfirmationEnabled, false);
   assert.equal(campaignToForm({ whatsappConfirmationEnabled: true }).whatsappConfirmationEnabled, false);
-  const locked = campaignPayload(validForm(), { editing: true, locked: true });
-  assert.deepEqual(Object.keys(locked).sort(), ["description", "name", "registrationEndDate"]);
+  const edited = campaignPayload(validForm());
+  assert.deepEqual(Object.keys(edited).sort(), [
+    "description",
+    "discountPercent",
+    "loyaltyPoints",
+    "name",
+    "registrationEndDate",
+    "registrationStartDate",
+    "rewardType",
+    "rewardValidFromDate",
+    "rewardValidUntilDate",
+    "whatsappConfirmationEnabled",
+  ]);
 
-  const unlocked = campaignPayload(validForm({ whatsappConfirmationEnabled: false }), { editing: true, locked: false });
+  const unlocked = campaignPayload(validForm({ whatsappConfirmationEnabled: false }));
   assert.equal(unlocked.whatsappConfirmationEnabled, false);
   assert.equal(unlocked.discountPercent, 10.5);
   assert.equal(unlocked.loyaltyPoints, null);
@@ -80,12 +91,13 @@ test("Campaigns uses the existing permission registry and guarded Dashboard V2 v
   assert.match(sidebar, /campaigns: LuMegaphone/);
 });
 
-test("management UI covers lifecycle actions, authoritative conflict refresh and locked fields", () => {
+test("management UI covers lifecycle actions, authoritative conflict refresh and post-registration edit notice", () => {
   const component = read("app/components/dashboard/CampaignDashboard.jsx");
   assert.match(component, /campaign_version_conflict/);
   assert.match(component, /Review the refreshed values/);
   assert.match(component, /successfulRegistrationCount \|\| 0\) > 0/);
-  assert.match(component, /Reward configuration and its original start date are locked/);
+  assert.match(component, /Changes will apply only to new registrations/);
+  assert.doesNotMatch(component, /fieldset disabled=\{fieldLocked\}/);
   assert.match(component, /\/\$\{campaign\.id\}\/\$\{campaign\.isPaused \? "resume" : "pause"\}/);
   assert.match(component, /Delete campaign/);
   assert.match(component, /navigator\.clipboard\.writeText\(publicUrl\)/);
@@ -137,7 +149,7 @@ test("campaign dashboard CSS provides responsive, accessible and overflow-safe l
 test("campaign date fields retain visible native calendar controls in dark and disabled states", () => {
   const component = read("app/components/dashboard/CampaignDashboard.jsx");
   const css = read("app/components/dashboard/CampaignDashboard.css");
-  assert.equal((component.match(/type="date"/g) || []).length, 5);
+  assert.equal((component.match(/type="date"/g) || []).length, 4);
   assert.match(css, /input\[type="date"\]\{color-scheme:dark;accent-color:#e6c37a;cursor:pointer\}/);
   assert.match(css, /::-webkit-calendar-picker-indicator\{[^}]*cursor:pointer;[^}]*opacity:1;[^}]*filter:/);
   assert.match(css, /:hover::-webkit-calendar-picker-indicator/);

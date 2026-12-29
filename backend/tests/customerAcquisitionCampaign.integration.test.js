@@ -311,7 +311,7 @@ test("derived lifecycle status uses IST boundaries and deterministic precedence"
   assert.equal(deriveCampaignStatus({ ...base, isPaused: true }, { now: new Date("2026-12-01T00:00:00Z") }), "SCHEDULED");
 });
 
-test("pause, resume, editing, locking, and deletion use atomic configuration versions", async () => {
+test("pause, resume, editing, and deletion use atomic configuration versions", async () => {
   const context = await createVendor();
   let campaign = await createCampaign({ vendorId: context.vendor._id, input: campaignInput(), actor });
   const publicId = campaign.publicId;
@@ -344,26 +344,32 @@ test("pause, resume, editing, locking, and deletion use atomic configuration ver
   assert.equal(campaign.isPaused, false);
 
   await CustomerAcquisitionCampaign.updateOne({ _id: campaign._id }, { $inc: { successfulRegistrationCount: 1 } });
-  await assert.rejects(
-    updateCampaign({
-      vendorId: context.vendor._id,
-      campaignId: campaign._id,
-      input: { configurationVersion: 4, discountPercent: 20 },
-      actor,
-    }),
-    /locked/
-  );
   const allowed = await updateCampaign({
     vendorId: context.vendor._id,
     campaignId: campaign._id,
-    input: { configurationVersion: 4, name: "Updated name", registrationEndDate: "2027-02-15" },
+    input: {
+      configurationVersion: 4,
+      name: "Updated name",
+      description: "Updated description",
+      registrationStartDate: "2027-01-02",
+      registrationEndDate: "2027-02-15",
+      rewardType: "PERCENTAGE_DISCOUNT",
+      discountPercent: 20,
+      loyaltyPoints: null,
+      rewardValidFromDate: "2027-01-10",
+      rewardValidUntilDate: "2027-03-01",
+    },
     actor,
   });
   assert.equal(allowed.name, "Updated name");
-  await assert.rejects(
-    deleteCampaign({ vendorId: context.vendor._id, campaignId: campaign._id, configurationVersion: 5 }),
-    /cannot be deleted/
-  );
+  assert.equal(allowed.description, "Updated description");
+  assert.equal(allowed.discountPercent, 20);
+  assert.equal(allowed.configurationVersion, 5);
+  await assert.rejects(deleteCampaign({
+    vendorId: context.vendor._id,
+    campaignId: campaign._id,
+    configurationVersion: 5,
+  }), /cannot be deleted/);
 
   const deletable = await createCampaign({
     vendorId: context.vendor._id,
@@ -376,6 +382,73 @@ test("pause, resume, editing, locking, and deletion use atomic configuration ver
     configurationVersion: 1,
   });
   assert.equal(String(deleted._id), String(deletable._id));
+});
+
+test("post-registration reward changes are prospective and preserve immutable registration snapshots", async () => {
+  const context = await createVendor();
+  await VendorLoyaltyRule.create({ vendorId: context.vendor._id, isEnabled: true });
+  let campaign = await createCampaign({
+    vendorId: context.vendor._id,
+    input: campaignInput({ rewardType: "LOYALTY_REWARD", loyaltyPoints: 50, discountPercent: null }),
+    actor,
+  });
+  const first = await createRegistration(campaign, {
+    phone: "9876500011",
+    name: "First Customer",
+    registeredAt: new Date("2027-01-10T05:00:00.000Z"),
+    loyaltyPoints: 50,
+  });
+  await CustomerAcquisitionCampaign.updateOne({ _id: campaign._id }, { $inc: { successfulRegistrationCount: 1 } });
+
+  campaign = await updateCampaign({
+    vendorId: context.vendor._id,
+    campaignId: campaign._id,
+    input: {
+      configurationVersion: 1,
+      rewardType: "LOYALTY_REWARD",
+      loyaltyPoints: 100,
+      discountPercent: null,
+      rewardValidFromDate: "2027-02-01",
+      rewardValidUntilDate: "2027-12-31",
+    },
+    actor,
+  });
+  assert.equal(campaign.loyaltyPoints, 100);
+  assert.equal(campaign.configurationVersion, 2);
+
+  campaign = await updateCampaign({
+    vendorId: context.vendor._id,
+    campaignId: campaign._id,
+    input: {
+      configurationVersion: 2,
+      rewardType: "PERCENTAGE_DISCOUNT",
+      loyaltyPoints: null,
+      discountPercent: 20,
+    },
+    actor,
+  });
+  assert.equal(campaign.rewardType, "PERCENTAGE_DISCOUNT");
+  assert.equal(campaign.configurationVersion, 3);
+
+  campaign = await updateCampaign({
+    vendorId: context.vendor._id,
+    campaignId: campaign._id,
+    input: {
+      configurationVersion: 3,
+      rewardType: "LOYALTY_REWARD",
+      loyaltyPoints: 120,
+      discountPercent: null,
+    },
+    actor,
+  });
+  assert.equal(campaign.rewardType, "LOYALTY_REWARD");
+  assert.equal(campaign.loyaltyPoints, 120);
+  assert.equal(campaign.configurationVersion, 4);
+
+  const persistedFirst = await CustomerAcquisitionCampaignRegistration.findById(first._id).lean();
+  assert.equal(persistedFirst.campaignSnapshot.loyaltyPoints, 50);
+  assert.equal(persistedFirst.campaignSnapshot.rewardValidFromDate, "2027-02-01");
+  assert.equal(persistedFirst.campaignSnapshot.rewardValidUntilDate, "2027-03-01");
 });
 
 test("concurrent updates permit one writer and reject the stale configuration version", async () => {
@@ -700,6 +773,12 @@ test("registration reporting is permission-aware, vendor-scoped, reconciled and 
     { _id: campaign._id },
     { $set: { successfulRegistrationCount: 2 } }
   );
+  await updateCampaign({
+    vendorId: first.vendor._id,
+    campaignId: campaign._id,
+    input: { configurationVersion: 1, rewardType: "PERCENTAGE_DISCOUNT", loyaltyPoints: null, discountPercent: 15 },
+    actor,
+  });
 
   const owner = await ownerToken(first);
   const permitted = await staffToken(first, ["campaigns"]);

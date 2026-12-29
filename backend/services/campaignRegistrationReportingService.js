@@ -43,7 +43,7 @@ function metricsFromAggregate(campaign, aggregate) {
     totalSuccessfulRegistrations: available ? total : null,
     newCustomersAcquired: available ? Number(aggregate?.newCustomers || 0) : null,
     existingCustomersRegistered: available ? Number(aggregate?.existingCustomers || 0) : null,
-    totalLoyaltyPointsIssued: campaign.rewardType === "LOYALTY_REWARD" && available
+    totalLoyaltyPointsIssued: available && Number(aggregate?.loyaltyRegistrationCount || 0) > 0
       ? Number(aggregate?.loyaltyPointsIssued || 0)
       : null,
   };
@@ -66,6 +66,15 @@ async function campaignMetricsMap({ vendorId, campaigns }) {
             $cond: [
               { $eq: ["$campaignSnapshot.rewardType", "LOYALTY_REWARD"] },
               { $ifNull: ["$campaignSnapshot.loyaltyPoints", 0] },
+              0,
+            ],
+          },
+        },
+        loyaltyRegistrationCount: {
+          $sum: {
+            $cond: [
+              { $eq: ["$campaignSnapshot.rewardType", "LOYALTY_REWARD"] },
+              1,
               0,
             ],
           },

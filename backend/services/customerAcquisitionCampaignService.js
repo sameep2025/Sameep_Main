@@ -16,14 +16,6 @@ const EDITABLE_FIELDS = Object.freeze([
   "rewardValidUntilDate",
   "whatsappConfirmationEnabled",
 ]);
-const LOCKED_AFTER_REGISTRATION = new Set([
-  "registrationStartDate",
-  "rewardType",
-  "loyaltyPoints",
-  "discountPercent",
-  "rewardValidFromDate",
-  "rewardValidUntilDate",
-]);
 const SERVER_CONTROLLED_FIELDS = new Set([
   "vendorId",
   "publicId",
@@ -238,7 +230,7 @@ async function findVendorCampaign(vendorId, campaignId) {
   return campaign;
 }
 
-async function classifyConditionalFailure(vendorId, campaignId, expectedVersion, { locked = false } = {}) {
+async function classifyConditionalFailure(vendorId, campaignId, expectedVersion) {
   const current = await CustomerAcquisitionCampaign.findOne({ _id: campaignId, vendorId })
     .select("configurationVersion successfulRegistrationCount")
     .lean();
@@ -249,13 +241,6 @@ async function classifyConditionalFailure(vendorId, campaignId, expectedVersion,
       "campaign_version_conflict",
       409,
       { currentVersion: Number(current.configurationVersion) }
-    );
-  }
-  if (locked && Number(current.successfulRegistrationCount) > 0) {
-    throw new CustomerAcquisitionCampaignError(
-      "Reward configuration is locked after the first successful registration",
-      "campaign_configuration_locked",
-      409
     );
   }
   throw new CustomerAcquisitionCampaignError("Campaign update conflict", "campaign_update_conflict", 409);
@@ -272,31 +257,18 @@ async function updateCampaign({ vendorId, campaignId, input, actor }) {
     return classifyConditionalFailure(vendorId, id, expectedVersion);
   }
 
-  const lockedFields = Object.keys(changes).filter((field) => LOCKED_AFTER_REGISTRATION.has(field));
-  if (Number(current.successfulRegistrationCount) > 0 && lockedFields.length) {
-    throw new CustomerAcquisitionCampaignError(
-      "Reward configuration is locked after the first successful registration",
-      "campaign_configuration_locked",
-      409,
-      { fields: lockedFields }
-    );
-  }
   const candidate = { ...current, ...changes, updatedBy: actor };
-  if (candidate.rewardType === "LOYALTY_REWARD" &&
-      lockedFields.some((field) => ["rewardType", "loyaltyPoints"].includes(field))) {
-    await assertLoyaltyEnabled(vendorId);
-  }
+  if (candidate.rewardType === "LOYALTY_REWARD") await assertLoyaltyEnabled(vendorId);
   await validateCandidate(candidate);
 
   const filter = { _id: id, vendorId, configurationVersion: expectedVersion };
-  if (lockedFields.length) filter.successfulRegistrationCount = 0;
   const campaign = await CustomerAcquisitionCampaign.findOneAndUpdate(
     filter,
     { $set: { ...changes, updatedBy: actor }, $inc: { configurationVersion: 1 } },
     { new: true, runValidators: true }
   );
   if (!campaign) {
-    return classifyConditionalFailure(vendorId, id, expectedVersion, { locked: lockedFields.length > 0 });
+    return classifyConditionalFailure(vendorId, id, expectedVersion);
   }
   return campaign;
 }

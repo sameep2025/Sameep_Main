@@ -61,7 +61,7 @@ function CampaignForm({ campaign, loyaltyEnabled, onClose, onSaved }) {
     setSaving(true);
     setError("");
     try {
-      const payload = campaignPayload(form, { editing, locked });
+      const payload = campaignPayload(form);
       const response = await campaignRequest(currentCampaign.vendorId, editing ? `/${currentCampaign.id}` : "", {
         method: editing ? "PATCH" : "POST",
         body: editing ? { ...payload, configurationVersion: currentCampaign.configurationVersion } : payload,
@@ -86,24 +86,22 @@ function CampaignForm({ campaign, loyaltyEnabled, onClose, onSaved }) {
     }
   }
 
-  const fieldLocked = locked && editing;
   return (
     <div className="campaign-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
       <form className="campaign-dialog" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="campaign-form-title">
         <header><div><span>{editing ? "Campaign settings" : "New customer campaign"}</span><h2 id="campaign-form-title">{editing ? "Edit Campaign" : "Create Campaign"}</h2></div><button type="button" aria-label="Close campaign form" onClick={onClose} disabled={saving}><LuX /></button></header>
         <div className="campaign-dialog-scroll">
-          {fieldLocked ? <div className="campaign-lock-note">Reward configuration and its original start date are locked after the first successful registration. Name, description and registration end date remain editable.</div> : null}
+          {locked ? <div className="campaign-lock-note">Changes will apply only to new registrations. Existing customer rewards will remain unchanged.</div> : null}
           <label><span>Campaign name</span><input maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></label>
           <label><span>Description <small>Optional</small></span><textarea maxLength={2000} rows={3} value={form.description} onChange={(event) => update("description", event.target.value)} /></label>
-          <fieldset disabled={fieldLocked}>
+          <fieldset>
             <legend>Registration dates</legend>
             <div className="campaign-form-grid">
               <label><span>Starts</span><input type="date" value={form.registrationStartDate} onChange={(event) => update("registrationStartDate", event.target.value)} /></label>
-              <label className={fieldLocked ? "campaign-field-editable" : ""}><span>Ends</span><input type="date" value={form.registrationEndDate} onChange={(event) => update("registrationEndDate", event.target.value)} disabled={false} /></label>
+              <label><span>Ends</span><input type="date" value={form.registrationEndDate} onChange={(event) => update("registrationEndDate", event.target.value)} /></label>
             </div>
           </fieldset>
-          {fieldLocked ? <label><span>Registration end date</span><input type="date" value={form.registrationEndDate} onChange={(event) => update("registrationEndDate", event.target.value)} /></label> : null}
-          <fieldset disabled={fieldLocked}>
+          <fieldset>
             <legend>Welcome reward</legend>
             <div className="campaign-reward-choice">
               <label><input type="radio" name="rewardType" value="PERCENTAGE_DISCOUNT" checked={form.rewardType === "PERCENTAGE_DISCOUNT"} onChange={(event) => update("rewardType", event.target.value)} /><span>Percentage Discount<small>Applied manually during billing</small></span></label>
